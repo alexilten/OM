@@ -14,6 +14,7 @@
  */
 import { ringOf, sphereRadiusAt } from './media';
 import { onStage, sample, stageFootprint } from './stage';
+import { inScreenAzimuth, rowArc } from './seating';
 import { carriageBox, carriageLegs, carriageOf, HALVES, halfId, halfSector, movesOnTimeline, prosceniumSector } from './proscenium';
 import type { Geometry, Issue, Metric, SeatRecord, VenueConfiguration, VenueObject, Vec3 } from './types';
 
@@ -180,7 +181,14 @@ function clearOfScreen(c: VenueConfiguration, e: Envelope, pts: [number, number]
   const f = c.floor.mainFloorElevation;
   if (z1 + d[2] <= f) return true;
   const limit = Math.min(sphereRadiusAt(R, Math.max(f, z0 + d[2]), ringOf(c)), sphereRadiusAt(R, z1 + d[2], ringOf(c))) - SCREEN_GAP;
-  return pts.every(([x, y]) => Math.hypot(x + d[0], y + d[1]) <= limit + 1e-9);
+  // With a rear extension, seating runs out through the open back where there is no screen to hit.
+  const open = (c.seating.rearExtension ?? 0) > 0;
+  const margin = (c.seating.screenClearance + 1) / (R + ringOf(c));
+  return pts.every(([x, y]) => {
+    const px = x + d[0];
+    const py = y + d[1];
+    return Math.hypot(px, py) <= limit + 1e-9 || (open && !inScreenAzimuth(c, Math.atan2(px, py), margin));
+  });
 }
 
 function inside(e: Envelope, x: number, y: number): boolean {
@@ -248,7 +256,7 @@ export function generateTransformation(c: VenueConfiguration, objects: VenueObje
       const memberSeats = members.map((m) => seatById.get(m.id)).filter((x): x is SeatRecord => !!x);
       if (!memberSeats.length) continue;
       const { rowIndex: i, row, block } = memberSeats[0];
-      const r = s.frontRowRadius + i * s.rowPitch;
+      const { radius: r, centerY: cy } = rowArc(s, i);
       const z = floor + i * s.riserHeight;
       const deck = members.find((m) => m.category === 'SeatingTier');
       const riser = members.find((m) => m.category === 'SeatingRiser');
@@ -256,13 +264,13 @@ export function generateTransformation(c: VenueConfiguration, objects: VenueObje
       let a1: number;
       if (deck) ({ angle0: a0, angle1: a1 } = sectorOf(deck));
       else {
-        const alphas = memberSeats.map((x) => Math.atan2(x.position[0], s.focusY - x.position[1]));
+        const alphas = memberSeats.map((x) => Math.atan2(x.position[0], cy - x.position[1]));
         const margin = (0.3 + 0.3) / r;
         a0 = Math.min(...alphas) - margin;
         a1 = Math.max(...alphas) + margin;
       }
       const top = Math.max(z + t.foldedSeatHeight, riser ? sectorOf(riser).zTop : -Infinity);
-      const envelope: Envelope = { kind: 'sector', center: [0, s.focusY], r0: r - s.rowPitch / 2, r1: r + s.rowPitch / 2, a0, a1, z0: deck ? z - t.deckThickness : floor, z1: top };
+      const envelope: Envelope = { kind: 'sector', center: [0, cy], r0: r - s.rowPitch / 2, r1: r + s.rowPitch / 2, a0, a1, z0: deck ? z - t.deckThickness : floor, z1: top };
       const beta = (a0 + a1) / 2;
       const nests = (lastRowOfBlock.get(block) ?? i) - i;
       // Nest under the back row, but stop short where the block's outer corners would reach the screen
@@ -542,9 +550,10 @@ function standingArea(c: VenueConfiguration, tr: TransformationModel) {
   if (c.transformation.seating === 'telescopic') for (const a of tr.assemblies) if (a.kind === 'telescopic-wagon') obstacles.push({ e: a.envelope, d: pose.offsets.get(a.id)! });
   if (c.transformation.seating === 'fixed') {
     const s = c.seating;
-    const A = (s.sectionAngleDeg * Math.PI) / 180;
-    const r0 = s.frontRowRadius - s.rowPitch / 2;
-    obstacles.push({ e: { kind: 'sector', center: [0, s.focusY], r0, r1: r0 + s.rowCount * s.rowPitch, a0: -A / 2, a1: A / 2, z0: floor, z1: floor + 1 }, d: [0, 0, 0] });
+    const first = rowArc(s, 0);
+    const last = rowArc(s, s.rowCount - 1);
+    const r0 = first.radius - s.rowPitch / 2;
+    obstacles.push({ e: { kind: 'sector', center: [0, first.centerY], r0, r1: r0 + s.rowCount * s.rowPitch, a0: -last.half, a1: last.half, z0: floor, z1: floor + 1 }, d: [0, 0, 0] });
   }
   const liftsFlush = tr.assemblies.some((a) => a.kind === 'stage-lift');
   const deck = stageFootprint(c);

@@ -98,6 +98,9 @@ export function validateConfig(c: VenueConfiguration): Issue[] {
   }
   if (s.aisleCount > 0 && s.aisleWidth < 1.1)
     warn('seating.aisleWidth', 'aisle-width', 'Aisle narrower than 1.1 m (common UK guidance, BS 9999); confirm with egress design.');
+  if (s.rowCurvature !== undefined && (!finite(s.rowCurvature) || s.rowCurvature < 0.05 || s.rowCurvature > 1)) err('seating.rowCurvature', 'row-curvature', 'Row curvature must be between 0.05 and 1.');
+  if (s.rearExtension !== undefined && (!finite(s.rearExtension) || s.rearExtension < 0)) err('seating.rearExtension', 'rear-extension', 'Rear extension cannot be negative.');
+  if (s.centreBlockWeight !== undefined && (!finite(s.centreBlockWeight) || s.centreBlockWeight < 0.2 || s.centreBlockWeight > 5)) err('seating.centreBlockWeight', 'centre-block', 'Centre block width must be between 0.2× and 5× a side block.');
   if (s.riserHeight > 0.38)
     warn('seating.riserHeight', 'riser-steep', 'Riser exceeds 380 mm; aisle steps would need intermediate half-steps.');
 

@@ -34,6 +34,11 @@ const SEATING: FieldSpec[] = [
   F('seating.aisleWidth', 'Aisle width', 'length', 0.6, 2.5, 0.05, 'Clear aisle width.'),
   F('seating.screenClearance', 'Screen clearance', 'length', 0, 4, 0.05, 'Minimum plan distance from any seat to the sphere at eye height. Seats inside it are not generated.'),
 ];
+const SEATING_SHAPE: FieldSpec[] = [
+  F('seating.rowCurvature', 'Row curvature', 'value', 0.1, 1, 0.01, '1 = rows are arcs about the seating position (today). Lower values flatten the rows towards a front-facing theatre: the rows stay concentric about a centre further forward, keep their length, and the seats turn to face it.'),
+  F('seating.rearExtension', 'Rear extension', 'length', 0, 8, 0.05, 'Lets rows run past the screen-clearance line where there is no screen: through the open back, outside the media azimuth. 0 = the clearance applies all round. Add rows to fill the extra depth.'),
+  F('seating.centreBlockWeight', 'Centre block width', 'value', 0.5, 3, 0.05, 'Width of the centre block(s) relative to each side block. Above 1 the aisles move outwards, giving the central seats more of each row.'),
+];
 const STAGE: FieldSpec[] = [
   F('stage.width', 'Width', 'length', 1, 24, 0.1, 'Stage width (X).'),
   F('stage.depth', 'Depth', 'length', 1, 14, 0.1, 'Stage depth (Y).'),
@@ -122,6 +127,39 @@ function SeatingPosition() {
         </button>
       </div>
     </>
+  );
+}
+
+/** Live trade-off readout for the seating shaping sliders. */
+function SeatingReadout() {
+  const metrics = useStudio((s) => s.model.metrics);
+  const units = useStudio((s) => s.units);
+  const g = (k: string) => metrics.find((m) => m.key === k);
+  const n = (k: string) => Number(g(k)?.value ?? 0);
+  const eye = n('aud.bestEyeVsHorizon');
+  const eyeShown = units === 'm' ? `${eye >= 0 ? '+' : ''}${eye.toFixed(2)} m` : `${eye >= 0 ? '+' : ''}${(eye / M_PER_FT).toFixed(1)} ft`;
+  return (
+    <div className="seating-readout">
+      <div>
+        <strong>{n('aud.seats')}</strong>
+        <span>seats</span>
+      </div>
+      <div title={g('aud.wrapFull')?.label}>
+        <strong>{n('aud.wrapFull')}</strong>
+        <span>{(g('aud.wrapFull')?.label ?? '').replace('Seats with ', 'at ').replace(' screen wrap', '')}</span>
+      </div>
+      <div title="Plan angle of screen seen from the seat whose eye is nearest the world origin">
+        <strong>{n('aud.bestWrap').toFixed(0)}°</strong>
+        <span>best seat {String(g('aud.bestSeat')?.value ?? '')}</span>
+      </div>
+      <div title="Best seat's eye height relative to the horizon (sphere equator, z = 0)">
+        <strong>{eyeShown}</strong>
+        <span>eye vs horizon</span>
+      </div>
+      <div className="wide" title="Seats per aisle block, left to right">
+        <span>blocks {String(g('aud.blocks')?.value ?? '')} · median wrap {n('aud.wrapMedian').toFixed(0)}°</span>
+      </div>
+    </div>
   );
 }
 
@@ -249,6 +287,11 @@ export function ParameterPanel() {
         {SEATING.map((f) => (
           <ParamField key={f.path} spec={f} />
         ))}
+        <div className="row-label">Layout shaping</div>
+        {SEATING_SHAPE.map((f) => (
+          <ParamField key={f.path} spec={f} />
+        ))}
+        <SeatingReadout />
         <CapacityTarget />
       </Section>
       <Section title="Fit-out & products" defaultOpen={false}>
