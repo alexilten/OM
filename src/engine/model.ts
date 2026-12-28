@@ -77,6 +77,10 @@ export function generateVenue(config: VenueConfiguration): VenueModel {
   const nearest = seats.length ? Math.min(...seats.map((s) => s.distanceFromOrigin)) : 0;
   const minClear = seats.length ? Math.min(...seats.map((s) => s.screenClearance)) : 0;
   const floorRadius = sphereRadiusAt(R, floor, ringOf(config));
+  const span = config.media.azimuthRightDeg - config.media.azimuthLeftDeg;
+  const wraps = seats.map((s) => s.planWrapDeg ?? 0);
+  const best = seats.length ? seats.reduce((a, b) => (b.distanceFromOrigin < a.distanceFromOrigin ? b : a)) : undefined;
+  const blockCounts = Array.from({ length: config.seating.aisleCount + 1 }, (_, b) => seats.filter((s) => s.block === b).length);
 
   const audience: Metric[] = [
     { key: 'aud.seats', label: 'Seated capacity', value: seats.length, unit: 'count', quality: 'exact', group: 'Audience' },
@@ -86,6 +90,12 @@ export function generateVenue(config: VenueConfiguration): VenueModel {
     { key: 'aud.eyeMin', label: 'Lowest eye point', value: eyeZ.length ? Math.min(...eyeZ) : 0, unit: 'm', quality: 'derived', group: 'Audience' },
     { key: 'aud.eyeMax', label: 'Highest eye point', value: eyeZ.length ? Math.max(...eyeZ) : 0, unit: 'm', quality: 'derived', group: 'Audience' },
     { key: 'aud.nearestOrigin', label: 'Nearest eye point to origin', value: nearest, unit: 'm', quality: 'derived', group: 'Audience' },
+    { key: 'aud.blocks', label: 'Seats per block (left to right)', value: blockCounts.join(' / '), quality: 'exact', group: 'Audience' },
+    { key: 'aud.wrapFull', label: `Seats with ≥${span.toFixed(0)}° screen wrap`, value: wraps.filter((x) => x >= span - 0.05).length, unit: 'count', quality: 'derived', group: 'Audience' },
+    { key: 'aud.wrapMedian', label: 'Median screen wrap (plan)', value: wraps.length ? [...wraps].sort((a, b) => a - b)[Math.floor(wraps.length / 2)] : 0, unit: 'deg', quality: 'derived', group: 'Audience' },
+    { key: 'aud.bestSeat', label: 'Best seat (eye nearest origin)', value: best ? `${best.row}${best.number}` : '–', quality: 'derived', group: 'Audience' },
+    { key: 'aud.bestWrap', label: 'Best seat screen wrap', value: best?.planWrapDeg ?? 0, unit: 'deg', quality: 'derived', group: 'Audience' },
+    { key: 'aud.bestEyeVsHorizon', label: 'Best seat eye above horizon', value: best ? best.eyePoint[2] : 0, unit: 'm', quality: 'derived', group: 'Audience' },
     { key: 'aud.minClear', label: 'Min seat-to-sphere clearance', value: minClear, unit: 'm', quality: 'derived', group: 'Audience' },
     // Conceptual only: 0.5 m² per standing person on clear floor inside the screen clearance. With a
     // transformation it is measured on the standing state; without one, on the floor disc less the stage.

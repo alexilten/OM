@@ -99,6 +99,19 @@ export interface SeatingLayout {
    * seat's eye height. Seats that violate it are not generated (and are reported).
    */
   screenClearance: number;
+  /**
+   * Row curvature, 1 = rows are arcs about the layout origin (today), towards 0.1 = nearly straight,
+   * front-facing theatre rows. Rows stay concentric about a centre moved forward along +Y; each row
+   * keeps the width of the original fan and seats face the new centre.
+   */
+  rowCurvature?: number;
+  /**
+   * How far seats may run past the usual screen-clearance line where there is no screen (the open
+   * rear, outside the media azimuth). 0 = the clearance applies all round, as before.
+   */
+  rearExtension?: number;
+  /** Width of the centre block(s) relative to each side block. 1 = equal blocks. */
+  centreBlockWeight?: number;
 }
 
 export type StageType = 'minimal' | 'concert' | 'cinematic' | 'proscenium' | 'central' | 'custom';
@@ -476,6 +489,8 @@ export interface SeatRecord {
   accessible: boolean;
   /** Aisle block within the row (0 = leftmost seen from the stage side). */
   block: number;
+  /** Plan angle between the screen's two side edges seen from the eye point, through the screen. */
+  planWrapDeg?: number;
 }
 
 export type MetricQuality = 'exact' | 'derived' | 'estimate' | 'conceptual';

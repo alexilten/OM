@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { generateVenue } from '../src/engine/model';
+import { cloneConfig, OM_300_FLAGSHIP } from '../src/engine/defaults';
+import { blockFractions, planWrapDeg, rowArc } from '../src/engine/seating';
+import type { VenueConfiguration } from '../src/engine/types';
+
+const venue = (f: (c: VenueConfiguration) => void = () => {}) => {
+  const c = cloneConfig(OM_300_FLAGSHIP);
+  f(c);
+  return generateVenue(c);
+};
+const metric = (m: ReturnType<typeof generateVenue>, k: string) => m.metrics.find((x) => x.key === k)!.value;
+
+describe('Seating shaping sliders', () => {
+  it('leaves the default layout unchanged', () => {
+    const m = venue();
+    expect(m.seats.length).toBe(304);
+    expect(metric(m, 'aud.blocks')).toBe('93 / 118 / 93');
+  });
+
+  it('measures the full screen span at the world origin', () => {
+    expect(planWrapDeg(OM_300_FLAGSHIP, [0, 0, 0])).toBeCloseTo(220, 6);
+    expect(planWrapDeg(OM_300_FLAGSHIP, [0, -4.45, 0])).toBeLessThan(181);
+    expect(planWrapDeg(OM_300_FLAGSHIP, [0, 3, 0])).toBeGreaterThan(220);
+  });
+
+  it('flattens rows towards front-facing while keeping the centre-line positions', () => {
+    const c = cloneConfig(OM_300_FLAGSHIP);
+    c.seating.rowCurvature = 0.25;
+    for (const i of [0, 5, 11]) {
+      const a = rowArc(c.seating, i);
+      expect(a.centerY - a.radius).toBeCloseTo(c.seating.focusY - (c.seating.frontRowRadius + i * c.seating.rowPitch), 9);
+    }
+    const flat = venue((x) => (x.seating.rowCurvature = 0.25));
+    const turn = (m: ReturnType<typeof generateVenue>) => Math.max(...m.seats.map((s) => Math.abs(Math.atan2(s.facing[0], s.facing[1]))));
+    expect(turn(flat)).toBeLessThan(turn(venue()) * 0.6);
+  });
+
+  it('extends seating through the open rear only', () => {
+    const base = venue((c) => (c.seating.rowCount = 15));
+    const ext = venue((c) => {
+      c.seating.rowCount = 15;
+      c.seating.rearExtension = 3;
+    });
+    expect(ext.seats.length).toBeGreaterThan(base.seats.length);
+    const R = OM_300_FLAGSHIP.sphere.radius;
+    const outside = ext.seats.filter((s) => Math.hypot(s.position[0], s.position[1]) > R);
+    expect(outside.length).toBeGreaterThan(0);
+    // Every seat past the sphere sits behind the screen's side edges (|azimuth| > 110° from +Y).
+    for (const s of outside) expect(Math.abs((Math.atan2(s.position[0], s.position[1]) * 180) / Math.PI)).toBeGreaterThan(110);
+  });
+
+  it('widens the centre block at the expense of the sides', () => {
+    expect(blockFractions(3, 2)).toEqual([0.25, 0.5, 0.25]);
+    expect(blockFractions(4, 2).map((x) => +x.toFixed(4))).toEqual([0.1667, 0.3333, 0.3333, 0.1667]);
+    const m = venue((c) => (c.seating.centreBlockWeight = 1.6));
+    const [l, mid, r] = String(metric(m, 'aud.blocks')).split(' / ').map(Number);
+    expect(mid).toBeGreaterThan(118);
+    expect(l).toBeLessThan(93);
+    expect(l).toBe(r);
+  });
+});

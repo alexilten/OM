@@ -55,6 +55,77 @@ export function seatBlock(p: SeatingProduct): BlockDefinition {
   };
 }
 
+/**
+ * Geometry of row i. Rows are concentric arcs about (0, centerY). With rowCurvature < 1 the centre
+ * moves forward along +Y so each row flattens; the row keeps the width of the original fan (its chord,
+ * or its arc length for fans over 180°) and its centre-line position y = focusY − r.
+ */
+export function rowArc(s: VenueConfiguration['seating'], i: number) {
+  const k = Math.min(1, Math.max(0.05, s.rowCurvature ?? 1));
+  const shift = s.frontRowRadius * (1 / k - 1);
+  const r = s.frontRowRadius + i * s.rowPitch;
+  const radius = r + shift;
+  const A = toRad(s.sectionAngleDeg);
+  const half = k >= 1 ? A / 2 : (A / 2) * (r / radius);
+  return { centerY: s.focusY + shift, radius, half, shift };
+}
+
+/** Block widths as fractions of the row: centre block(s) weighted against the side blocks. */
+export function blockFractions(blocks: number, centreWeight = 1): number[] {
+  const w = Array.from({ length: blocks }, (_, b) => {
+    const centre = blocks % 2 ? b === (blocks - 1) / 2 : b === blocks / 2 - 1 || b === blocks / 2;
+    return blocks > 2 && centre ? centreWeight : 1;
+  });
+  const t = w.reduce((a, b) => a + b, 0);
+  return w.map((x) => x / t);
+}
+
+/** Is plan azimuth a (radians from +Y, positive to audience right) inside the screen span, plus a margin? */
+export function inScreenAzimuth(c: VenueConfiguration, a: number, margin = 0): boolean {
+  const az0 = toRad(c.media.azimuthLeftDeg) - margin;
+  const az1 = toRad(c.media.azimuthRightDeg) + margin;
+  if (az1 - az0 >= 2 * Math.PI) return true;
+  const t = (((a - az0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  return t <= az1 - az0;
+}
+
+/**
+ * Plan radius a seat corner at (x, y) and eye height z must stay inside. In front of the screen it is
+ * the sphere at that height less the screen clearance; in the open rear it is extended by rearExtension.
+ */
+export function seatPlanLimit(c: VenueConfiguration, x: number, y: number, z: number): number {
+  const R = c.sphere.radius;
+  const s = c.seating;
+  const base = sphereRadiusAt(R, z, ringOf(c)) - s.screenClearance;
+  const ext = s.rearExtension ?? 0;
+  if (ext <= 0) return base;
+  // A margin of (clearance + 1 m) of arc keeps seats from wrapping round the screen's side edges.
+  return inScreenAzimuth(c, Math.atan2(x, y), (s.screenClearance + 1) / (R + ringOf(c))) ? base : base + ext;
+}
+
+/**
+ * Plan angle between the screen's left and right edges seen from an eye point, measured through the
+ * screen. 360° when the screen closes the circle; the screen span itself at the world origin.
+ */
+export function planWrapDeg(c: VenueConfiguration, eye: Vec3): number {
+  const az0 = toRad(c.media.azimuthLeftDeg);
+  const az1 = toRad(c.media.azimuthRightDeg);
+  if (az1 - az0 >= 2 * Math.PI - 1e-9) return 360;
+  const rr = sphereRadiusAt(c.sphere.radius, eye[2], ringOf(c));
+  const ang = (az: number) => Math.atan2(rr * Math.cos(az) - eye[1], rr * Math.sin(az) - eye[0]);
+  const TAU = 2 * Math.PI;
+  const mod = (v: number) => ((v % TAU) + TAU) % TAU;
+  // Sweep from the right edge anticlockwise (in plan, x right / y forward) to the left edge: that sweep
+  // passes the screen's middle when the eye is inside the sphere.
+  const a1 = ang(az1);
+  const a0 = ang(az0);
+  const mid = (az0 + az1) / 2;
+  const am = ang(mid);
+  const d = mod(a0 - a1);
+  const span = mod(am - a1) <= d ? d : TAU - d;
+  return (span * 180) / Math.PI;
+}
+
 export interface SeatingResult {
   objects: VenueObject[];
   seats: SeatRecord[];
@@ -70,8 +141,7 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
   const floor = c.floor.mainFloorElevation;
   const w = product.width.value;
   const d = product.depth.value;
-  const A = toRad(s.sectionAngleDeg);
-  const block = seatBlock(product);
+    const block = seatBlock(product);
   const telescopic = c.transformation.enabled && c.transformation.seating === 'telescopic';
 
   const stageFp = stageFootprint(c);
@@ -81,24 +151,29 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
   const seats: SeatRecord[] = [];
   const dropped = { sphere: 0, stage: 0 };
 
-  // Radial aisle centre angles, evenly splitting the fan into aisleCount + 1 blocks.
-  const aisleAngles = Array.from({ length: s.aisleCount }, (_, k) => -A / 2 + ((k + 1) * A) / (s.aisleCount + 1));
+  const fractions = blockFractions(s.aisleCount + 1, s.centreBlockWeight ?? 1);
+  const arcs = Array.from({ length: s.rowCount }, (_, i) => rowArc(s, i));
 
   for (let i = 0; i < s.rowCount; i++) {
-    const r = s.frontRowRadius + i * s.rowPitch;
+    const { centerY: cy, radius: r, half } = arcs[i];
     const z = floor + i * s.riserHeight;
     const label = rowLabel(i);
     const eyeZ = z + product.eyeHeight.value;
-    const limit = sphereRadiusAt(R, eyeZ, ringOf(c)) - s.screenClearance;
 
+    // Radial aisle centre angles on this row, splitting it into weighted blocks.
+    let cum = 0;
+    const aisleAngles = fractions.slice(0, -1).map((f) => {
+      cum += f;
+      return -half + cum * 2 * half;
+    });
     const halfAisle = s.aisleWidth / 2 / r;
     const bounds: [number, number][] = [];
-    let start = -A / 2;
+    let start = -half;
     for (const ac of aisleAngles) {
       bounds.push([start, ac - halfAisle]);
       start = ac + halfAisle;
     }
-    bounds.push([start, A / 2]);
+    bounds.push([start, half]);
 
     const step = w / r;
     const rowSeats: { alpha: number; block: number }[] = [];
@@ -114,7 +189,7 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
     let maxAlpha = -Infinity;
     const blockSpan = bounds.map(() => ({ min: Infinity, max: -Infinity, seats: 0 }));
     for (const { alpha, block: blk } of rowSeats) {
-      const pos: Vec3 = [r * Math.sin(alpha), s.focusY - r * Math.cos(alpha), z];
+      const pos: Vec3 = [r * Math.sin(alpha), cy - r * Math.cos(alpha), z];
       const facing: Vec3 = [-Math.sin(alpha), Math.cos(alpha), 0];
       const right: Vec3 = [facing[1], -facing[0], 0];
       // Footprint corners in plan.
@@ -125,7 +200,7 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
         [-w / 2, d / 2],
       ].map(([x, y]) => add(add(pos, scale(right, x)), scale(facing, y)));
       const maxPlan = Math.max(...corners.map((p) => Math.hypot(p[0], p[1])));
-      if (maxPlan > limit) {
+      if (corners.some((p) => Math.hypot(p[0], p[1]) > seatPlanLimit(c, p[0], p[1], eyeZ))) {
         dropped.sphere++;
         continue;
       }
@@ -155,6 +230,7 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
         accessible: false,
         block: blk,
       };
+      rec.planWrapDeg = planWrapDeg(c, eye);
       seats.push(rec);
       objects.push({
         id,
@@ -200,7 +276,7 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
         const a1 = b === bounds.length - 1 ? span.max + margin : aisleAngles[b];
         const sector = (inner: number, outer: number, zBottom: number, zTop: number): Geometry => ({
           kind: 'annularSector',
-          center: [0, s.focusY],
+          center: [0, cy],
           innerRadius: inner,
           outerRadius: outer,
           angle0: a0,
@@ -241,7 +317,7 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
         category: 'SeatingTier',
         geometry: {
           kind: 'annularSector',
-          center: [0, s.focusY],
+          center: [0, cy],
           innerRadius: r - s.rowPitch / 2,
           outerRadius: r + s.rowPitch / 2,
           angle0: minAlpha - margin,
