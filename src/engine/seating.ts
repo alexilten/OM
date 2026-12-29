@@ -175,9 +175,11 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
 
   const fractions = blockFractions(s.aisleCount + 1, s.centreBlockWeight ?? 1);
   const N = totalRows(s);
+  // Row ends seen from the shared row centre, for the side-aisle stairs (sides layout only).
+  const rowEnds: ({ i: number; r: number; cy: number; z: number; label: string; min: number; max: number } | undefined)[] = [];
   const fullWidth = 2 * (R + ringOf(c));
 
-  for (let i = 0; i < N; i++) {
+  const layoutRow = (i: number) => {
     const { centerY: cy, radius: r, half, rise, floorRow } = rowGeom(s, i, fullWidth);
     const z = floor + rise;
     const label = rowLabel(i);
@@ -213,10 +215,6 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
       for (let k = 0; k < n; k++) rowSeats.push({ alpha: mid + (k - (n - 1) / 2) * step, block });
     });
 
-    let number = 0;
-    let minAlpha = Infinity;
-    let maxAlpha = -Infinity;
-    const blockSpan = bounds.map(() => ({ min: Infinity, max: -Infinity, seats: 0 }));
     const placed = rowSeats.flatMap(({ alpha, block: lb }) => {
       const pos: Vec3 = [r * Math.sin(alpha), cy - r * Math.cos(alpha), z];
       const facing: Vec3 = [-Math.sin(alpha), Math.cos(alpha), 0];
@@ -243,7 +241,19 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
     const trim = sides ? Math.ceil(s.aisleWidth / w - 1e-9) : 0;
     const kept = trim ? placed.slice(trim, Math.max(trim, placed.length - trim)) : placed;
     dropped.aisle += placed.length - kept.length;
+    return { cy, r, rise, z, label, eyeZ, aisleAngles, bounds, blockIds, kept };
 
+  };
+
+  const layouts = Array.from({ length: N }, (_, i) => layoutRow(i));
+  if (sides) evenAisleLine(layouts, s.aisleWidth, dropped);
+
+  for (let i = 0; i < N; i++) {
+    const { cy, r, rise, z, label, eyeZ, aisleAngles, bounds, blockIds, kept } = layouts[i];
+    let number = 0;
+    let minAlpha = Infinity;
+    let maxAlpha = -Infinity;
+    const blockSpan = bounds.map(() => ({ min: Infinity, max: -Infinity, seats: 0 }));
     for (const { alpha, lb, pos, facing, right, maxPlan } of kept) {
       const blk = blockIds[lb];
       number++;
@@ -308,6 +318,7 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
     }
 
     const margin = (w / 2 + 0.3) / r;
+    if (sides && kept.length) rowEnds[i] = { i, r, cy, z, label, min: Math.min(...kept.map((k) => k.alpha)) - margin, max: Math.max(...kept.map((k) => k.alpha)) + margin };
     if (telescopic) {
       // Telescopic wagons: one per row block, an open deck (the rows in front slide underneath) plus a
       // back riser up to the next deck. Decks of neighbouring blocks meet on the aisle centre line.
@@ -375,6 +386,8 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
     }
   }
 
+  if (sides) objects.push(...sideAisleStairs(c, rowEnds, telescopic));
+
   const issues: Issue[] = [];
   if (dropped.sphere)
     issues.push({ severity: 'info', code: 'seats-dropped-sphere', message: `${dropped.sphere} seat positions fall inside the ${s.screenClearance.toFixed(2)} m screen clearance and were not generated.`, path: 'seating.screenClearance' });
@@ -387,4 +400,86 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
   if (!seats.length) issues.push({ severity: 'warning', code: 'no-seats', message: 'No seats fit the current geometry.', path: 'seating' });
 
   return { objects, seats, blocks: [block], issues, dropped };
+}
+
+/** Riser of one aisle step: a row's rise is split into steps no taller than this. */
+export const AISLE_STEP_MAX = 0.19;
+
+/**
+ * Side-aisle stairs for the sides-only layout: in each row, an aisle-width strip just past the end seat
+ * on both sides, stepping up from the row in front to this row (the rise split into equal steps of at
+ * most 190 mm). Each strip also runs out to cover the neighbouring rows' strips, so the aisle stays one
+ * continuous path as it follows the row ends up and back.
+ */
+function sideAisleStairs(c: VenueConfiguration, ends: ({ i: number; r: number; cy: number; z: number; label: string; min: number; max: number } | undefined)[], telescopic: boolean): VenueObject[] {
+  const s = c.seating;
+  const floor = c.floor.mainFloorElevation;
+  const out: VenueObject[] = [];
+  const width = (e: { r: number }) => s.aisleWidth / e.r;
+  for (let i = 0; i < ends.length; i++) {
+    const e = ends[i];
+    if (!e) continue;
+    const prev = ends[i - 1];
+    const next = ends[i + 1];
+    const zFrom = prev ? prev.z : floor;
+    const rise = e.z - zFrom;
+    const steps = rise > 1e-6 ? Math.ceil(rise / AISLE_STEP_MAX - 1e-9) : 1;
+    const tread = s.rowPitch / steps;
+    for (const side of [-1, 1] as const) {
+      const own = side > 0 ? e.max : e.min;
+      const reach = (n?: typeof e) => (n ? (side > 0 ? n.max + width(n) : n.min - width(n)) : own + side * width(e));
+      const outer = side > 0 ? Math.max(reach(e), reach(prev), reach(next)) : Math.min(reach(e), reach(prev), reach(next));
+      const [a0, a1] = side > 0 ? [own, outer] : [outer, own];
+      for (let k = 0; k < steps; k++) {
+        const top = rise > 1e-6 ? zFrom + ((k + 1) * rise) / steps : e.z;
+        if (top <= floor + 1e-6) continue; // on the main floor: no step to build
+        const inner = e.r - s.rowPitch / 2 + k * tread;
+        const id = `aisle.${side > 0 ? 'R' : 'L'}.${e.label}.${k + 1}`;
+        out.push({
+          id,
+          name: `Aisle_${side > 0 ? 'Right' : 'Left'}_${e.label}_${k + 1}`,
+          layer: '02_AUDIENCE/Aisles',
+          category: 'AisleStair',
+          geometry: { kind: 'annularSector', center: [0, e.cy], innerRadius: inner, outerRadius: inner + tread, angle0: a0, angle1: a1, zBottom: telescopic ? Math.max(floor, top - c.transformation.deckThickness) : floor, zTop: top },
+          ...(telescopic ? { parentAssembly: wagonId(e.label, 0) } : {}),
+          operatingState: telescopic ? 'all' : 'seated',
+          metadata: { row: e.label, side: side > 0 ? 'right' : 'left', step: k + 1, steps, riser_m: +(rise / steps).toFixed(4), tread_m: +tread.toFixed(4), top_z: +top.toFixed(4), aisle_width_m: s.aisleWidth },
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Keeps the side aisles walkable going up: a row may run at most one aisle width further out than the
+ * row in front, or its end seats give way, so each stair strip only has to step out by one aisle width
+ * to meet the next. Rows that get shorter going back are met by widening the strip into a landing
+ * along the shorter row's end.
+ */
+function evenAisleLine(rows: { r: number; kept: { alpha: number }[] }[], aisleWidth: number, dropped: { aisle: number }) {
+  for (const side of [1, -1]) {
+    const end = rows.map((row) => (row.kept.length ? side * Math.max(...row.kept.map((k) => side * k.alpha)) : NaN));
+    for (let pass = 0; pass < rows.length; pass++) {
+      let changed = false;
+      for (let i = 0; i < rows.length; i++) {
+        if (Number.isNaN(end[i])) continue;
+        const d = aisleWidth / rows[i].r;
+        for (const j of [i - 1]) {
+          if (j < 0 || j >= rows.length || Number.isNaN(end[j])) continue;
+          if (side * (end[i] - end[j]) > d + 1e-9) {
+            end[i] = end[j] + side * d;
+            changed = true;
+          }
+        }
+      }
+      if (!changed) break;
+    }
+    rows.forEach((row, i) => {
+      if (Number.isNaN(end[i])) return;
+      const before = row.kept.length;
+      row.kept = row.kept.filter((k) => side * k.alpha <= side * end[i] + 1e-9);
+      dropped.aisle += before - row.kept.length;
+    });
+  }
 }

@@ -339,7 +339,7 @@ export function VenueScene() {
         .map((o) => ({
           o,
           geo: o.geometry.kind === 'box' ? boxGeometry(o.geometry.min, o.geometry.max) : o.geometry.kind === 'planProfile' ? planProfileGeometry(o.geometry) : annularSectorGeometry(o.geometry as Extract<Geometry, { kind: 'annularSector' }>),
-          color: o.category === 'Floor' ? COLORS.floor : o.category === 'Stage' ? COLORS.stage : o.category === 'Column' ? COLUMN_COLORS[String(o.metadata.fit_status)] : o.category === 'ServiceWalkway' ? '#9aa3ad' : o.category === 'SafetyVolume' ? '#d73027' : COLORS.tier,
+          color: o.category === 'Floor' ? COLORS.floor : o.category === 'Stage' ? COLORS.stage : o.category === 'Column' ? COLUMN_COLORS[String(o.metadata.fit_status)] : o.category === 'ServiceWalkway' ? '#9aa3ad' : o.category === 'SafetyVolume' ? '#d73027' : o.category === 'AisleStair' ? '#c9b48a' : COLORS.tier,
         })),
     [model],
   );

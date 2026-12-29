@@ -97,4 +97,36 @@ describe('Seating shaping sliders', () => {
     expect(m.seats.find((s) => s.id === 'seat.C.06')!.position).toEqual(base.seats.find((s) => s.id === 'seat.C.06')!.position);
     expect(m.objects.find((o) => o.id === 'eye.C.05')).toBeUndefined();
   });
+
+  it('builds side-aisle stairs that step up each row and stay connected', () => {
+    const m = venue((c) => {
+      c.seating.aisleLayout = 'sides';
+      c.seating.rowCurvature = 0;
+      c.seating.floorRows = 2;
+    });
+    const steps = m.objects.filter((o) => o.category === 'AisleStair');
+    expect(steps.length).toBeGreaterThan(0);
+    for (const o of steps) expect(Number(o.metadata.riser_m)).toBeLessThanOrEqual(0.19 + 1e-9);
+    const w = OM_300_FLAGSHIP.seating.aisleWidth;
+    for (const side of ['left', 'right']) {
+      const strips = new Map<string, Extract<(typeof steps)[number]['geometry'], { kind: 'annularSector' }>>();
+      for (const o of steps) if (o.metadata.side === side && o.metadata.step === 1) strips.set(String(o.metadata.row), o.geometry as never);
+      const rows = [...strips.keys()].sort();
+      for (let k = 1; k < rows.length; k++) {
+        const a = strips.get(rows[k - 1])!;
+        const b = strips.get(rows[k])!;
+        const overlap = (Math.min(a.angle1, b.angle1) - Math.max(a.angle0, b.angle0)) * b.innerRadius;
+        expect(overlap).toBeGreaterThan(w - 0.05);
+      }
+    }
+    // No seat stands in an aisle strip.
+    for (const o of steps) {
+      const g = o.geometry as Extract<typeof o.geometry, { kind: 'annularSector' }>;
+      for (const s of m.seats) {
+        if (s.row !== o.metadata.row) continue;
+        const a = Math.atan2(s.position[0], g.center[1] - s.position[1]);
+        expect(a > g.angle0 + 1e-6 && a < g.angle1 - 1e-6).toBe(false);
+      }
+    }
+  });
 });
