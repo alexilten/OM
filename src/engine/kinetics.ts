@@ -182,7 +182,7 @@ function clearOfScreen(c: VenueConfiguration, e: Envelope, pts: [number, number]
   if (z1 + d[2] <= f) return true;
   const limit = Math.min(sphereRadiusAt(R, Math.max(f, z0 + d[2]), ringOf(c)), sphereRadiusAt(R, z1 + d[2], ringOf(c))) - SCREEN_GAP;
   // With a rear extension, seating runs out through the open back where there is no screen to hit.
-  const open = (c.seating.rearExtension ?? 0) > 0;
+  const open = (c.seating.rearExtension ?? 0) > 0 || (c.seating.pushBack ?? 0) > 0;
   const margin = (c.seating.screenClearance + 1) / (R + ringOf(c));
   return pts.every(([x, y]) => {
     const px = x + d[0];

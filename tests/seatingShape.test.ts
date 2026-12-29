@@ -129,4 +129,20 @@ describe('Seating shaping sliders', () => {
       }
     }
   });
+
+  it('pushes the whole formation back unchanged, out through the open rear', () => {
+    const base = venue();
+    const pushed = venue((c) => (c.seating.pushBack = 8));
+    expect(pushed.seats.length).toBe(base.seats.length);
+    const byId = new Map(base.seats.map((s) => [s.id, s]));
+    for (const s of pushed.seats) {
+      const b = byId.get(s.id)!;
+      expect(s.position[0]).toBeCloseTo(b.position[0], 9);
+      expect(s.position[1]).toBeCloseTo(b.position[1] - 8, 9);
+      expect(s.position[2]).toBeCloseTo(b.position[2], 9);
+    }
+    // Seats now stand outside the sphere, behind the screen's side edges.
+    const R = OM_300_FLAGSHIP.sphere.radius;
+    expect(pushed.seats.some((s) => Math.hypot(s.position[0], s.position[1]) > R)).toBe(true);
+  });
 });
