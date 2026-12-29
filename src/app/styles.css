@@ -55,6 +55,8 @@ button:disabled { cursor: not-allowed; }
 .primary:hover:not(:disabled) { background: #000; }
 .primary:disabled { background: #9ca3af; }
 .primary.block { width: 100%; margin-top: 10px; }
+.ghost.block { width: 100%; margin-top: 6px; }
+.ghost.danger { color: #b42318; }
 .ghost { border: 1px solid var(--line-strong); background: #fff; padding: 6px 11px; border-radius: 9px; }
 .ghost:hover { border-color: var(--text); }
 

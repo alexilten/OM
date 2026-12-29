@@ -1,6 +1,7 @@
 import { getAudioProduct, getCatalogItem, getStructureSystem, SYSTEMS, type CatalogCategory } from '../library/catalog';
 import { getLedProduct } from '../library/led';
 import { getSeatingProduct } from '../library/seating';
+import { rowArc } from './seating';
 import type { Issue, VenueConfiguration } from './types';
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
@@ -98,7 +99,11 @@ export function validateConfig(c: VenueConfiguration): Issue[] {
   }
   if (s.aisleCount > 0 && s.aisleWidth < 1.1)
     warn('seating.aisleWidth', 'aisle-width', 'Aisle narrower than 1.1 m (common UK guidance, BS 9999); confirm with egress design.');
-  if (s.rowCurvature !== undefined && (!finite(s.rowCurvature) || s.rowCurvature < 0.05 || s.rowCurvature > 1)) err('seating.rowCurvature', 'row-curvature', 'Row curvature must be between 0.05 and 1.');
+  if (s.rowCurvature !== undefined && (!finite(s.rowCurvature) || s.rowCurvature < 0 || s.rowCurvature > 1)) err('seating.rowCurvature', 'row-curvature', 'Row curvature must be between 0 and 1.');
+  if (s.aisleLayout !== undefined && s.aisleLayout !== 'radial' && s.aisleLayout !== 'sides') err('seating.aisleLayout', 'aisle-layout', 'Aisle layout must be radial or sides.');
+  if (s.floorRows !== undefined && (!isInt(s.floorRows) || s.floorRows < 0 || s.floorRows > 10)) err('seating.floorRows', 'floor-rows', 'Floor rows must be a whole number from 0 to 10.');
+  else if (s.floorRows && rowArc(s, -s.floorRows).radius < 1) err('seating.floorRows', 'floor-rows-radius', `${s.floorRows} floor rows run past the seating centre at this curvature; reduce them, raise the front row radius or flatten the rows.`);
+  if (s.removedSeats !== undefined && (!Array.isArray(s.removedSeats) || s.removedSeats.some((x) => typeof x !== 'string'))) err('seating.removedSeats', 'removed-seats', 'Removed seats must be a list of seat ids.');
   if (s.rearExtension !== undefined && (!finite(s.rearExtension) || s.rearExtension < 0)) err('seating.rearExtension', 'rear-extension', 'Rear extension cannot be negative.');
   if (s.centreBlockWeight !== undefined && (!finite(s.centreBlockWeight) || s.centreBlockWeight < 0.2 || s.centreBlockWeight > 5)) err('seating.centreBlockWeight', 'centre-block', 'Centre block width must be between 0.2× and 5× a side block.');
   if (s.riserHeight > 0.38)

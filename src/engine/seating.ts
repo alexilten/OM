@@ -60,15 +60,34 @@ export function seatBlock(p: SeatingProduct): BlockDefinition {
  * moves forward along +Y so each row flattens; the row keeps the width of the original fan (its chord,
  * or its arc length for fans over 180°) and its centre-line position y = focusY − r.
  */
-export function rowArc(s: VenueConfiguration['seating'], i: number) {
-  const k = Math.min(1, Math.max(0.05, s.rowCurvature ?? 1));
+export function rowArc(s: VenueConfiguration['seating'], i: number, fullWidth = 0) {
+  // 0 = straight rows: an arc so large (40 km for a 4 m front row) that a 20 m row bows ~1 mm.
+  const k = Math.min(1, Math.max(1e-4, s.rowCurvature ?? 1));
   const shift = s.frontRowRadius * (1 / k - 1);
   const r = s.frontRowRadius + i * s.rowPitch;
   const radius = r + shift;
   const A = toRad(s.sectionAngleDeg);
-  const half = k >= 1 ? A / 2 : (A / 2) * (r / radius);
+  // Flattening blends each row's length from the fan's arc (k = 1) to fullWidth (k = 0, e.g. the sphere
+  // diameter, so straight rows run wall to wall and the screen clearance trims their ends).
+  const length = k >= 1 ? A * r : k * A * r + (1 - k) * Math.max(A * r, fullWidth);
+  const half = k >= 1 ? A / 2 : length / 2 / radius;
   return { centerY: s.focusY + shift, radius, half, shift };
 }
+
+/**
+ * Row g counted from the front (0 = row A), including any full floor rows in front of the raked rows.
+ * Floor rows sit on the main floor ahead of the first raked row; raked row i rises i risers.
+ */
+export function rowGeom(s: VenueConfiguration['seating'], g: number, fullWidth = 0) {
+  const t = g - (s.floorRows ?? 0);
+  return { ...rowArc(s, t, fullWidth), rise: Math.max(0, t) * s.riserHeight, floorRow: t < 0 };
+}
+
+/** Total rows generated: floor rows plus raked rows. */
+export const totalRows = (s: VenueConfiguration['seating']) => (s.floorRows ?? 0) + s.rowCount;
+
+/** Aisle blocks across a raked row. */
+export const blockCount = (s: VenueConfiguration['seating']) => (s.aisleLayout === 'sides' ? 1 : s.aisleCount + 1);
 
 /** Block widths as fractions of the row: centre block(s) weighted against the side blocks. */
 export function blockFractions(blocks: number, centreWeight = 1): number[] {
@@ -131,7 +150,7 @@ export interface SeatingResult {
   seats: SeatRecord[];
   blocks: BlockDefinition[];
   issues: Issue[];
-  dropped: { sphere: number; stage: number };
+  dropped: { sphere: number; stage: number; removed: number; aisle: number };
 }
 
 export function generateSeating(c: VenueConfiguration): SeatingResult {
@@ -149,23 +168,31 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
 
   const objects: VenueObject[] = [];
   const seats: SeatRecord[] = [];
-  const dropped = { sphere: 0, stage: 0 };
+  const dropped = { sphere: 0, stage: 0, removed: 0, aisle: 0 };
+  const removed = new Set(s.removedSeats ?? []);
+  const sides = s.aisleLayout === 'sides';
+  const centreBlock = Math.floor((blockCount(s) - 1) / 2);
 
   const fractions = blockFractions(s.aisleCount + 1, s.centreBlockWeight ?? 1);
-  const arcs = Array.from({ length: s.rowCount }, (_, i) => rowArc(s, i));
+  const N = totalRows(s);
+  const fullWidth = 2 * (R + ringOf(c));
 
-  for (let i = 0; i < s.rowCount; i++) {
-    const { centerY: cy, radius: r, half } = arcs[i];
-    const z = floor + i * s.riserHeight;
+  for (let i = 0; i < N; i++) {
+    const { centerY: cy, radius: r, half, rise, floorRow } = rowGeom(s, i, fullWidth);
+    const z = floor + rise;
     const label = rowLabel(i);
     const eyeZ = z + product.eyeHeight.value;
 
-    // Radial aisle centre angles on this row, splitting it into weighted blocks.
+    // Radial aisle centre angles on this row, splitting it into weighted blocks. With side aisles (or a
+    // full floor row) the row is one unbroken block; side aisles take an aisle width off each end.
+    const single = sides || floorRow;
     let cum = 0;
-    const aisleAngles = fractions.slice(0, -1).map((f) => {
-      cum += f;
-      return -half + cum * 2 * half;
-    });
+    const aisleAngles = single
+      ? []
+      : fractions.slice(0, -1).map((f) => {
+          cum += f;
+          return -half + cum * 2 * half;
+        });
     const halfAisle = s.aisleWidth / 2 / r;
     const bounds: [number, number][] = [];
     let start = -half;
@@ -174,6 +201,8 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
       start = ac + halfAisle;
     }
     bounds.push([start, half]);
+    // Block ids as reported: a full floor row counts as the centre block (its wagon nests straight back).
+    const blockIds = single ? [floorRow ? centreBlock : 0] : bounds.map((_, b) => b);
 
     const step = w / r;
     const rowSeats: { alpha: number; block: number }[] = [];
@@ -188,7 +217,7 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
     let minAlpha = Infinity;
     let maxAlpha = -Infinity;
     const blockSpan = bounds.map(() => ({ min: Infinity, max: -Infinity, seats: 0 }));
-    for (const { alpha, block: blk } of rowSeats) {
+    const placed = rowSeats.flatMap(({ alpha, block: lb }) => {
       const pos: Vec3 = [r * Math.sin(alpha), cy - r * Math.cos(alpha), z];
       const facing: Vec3 = [-Math.sin(alpha), Math.cos(alpha), 0];
       const right: Vec3 = [facing[1], -facing[0], 0];
@@ -199,23 +228,37 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
         [w / 2, d / 2],
         [-w / 2, d / 2],
       ].map(([x, y]) => add(add(pos, scale(right, x)), scale(facing, y)));
-      const maxPlan = Math.max(...corners.map((p) => Math.hypot(p[0], p[1])));
       if (corners.some((p) => Math.hypot(p[0], p[1]) > seatPlanLimit(c, p[0], p[1], eyeZ))) {
         dropped.sphere++;
-        continue;
+        return [];
       }
       if (corners.some((p) => onStage(stageFp, p[0], p[1], stageClear))) {
         dropped.stage++;
-        continue;
+        return [];
       }
+      return [{ alpha, lb, pos, facing, right, maxPlan: Math.max(...corners.map((p) => Math.hypot(p[0], p[1]))) }];
+    });
+    // Side aisles: the end seats of what fits give way to an aisle at each end of the row, next to
+    // the screen clearance line (or the fan edge) wherever the row actually stops.
+    const trim = sides ? Math.ceil(s.aisleWidth / w - 1e-9) : 0;
+    const kept = trim ? placed.slice(trim, Math.max(trim, placed.length - trim)) : placed;
+    dropped.aisle += placed.length - kept.length;
+
+    for (const { alpha, lb, pos, facing, right, maxPlan } of kept) {
+      const blk = blockIds[lb];
       number++;
       minAlpha = Math.min(minAlpha, alpha);
       maxAlpha = Math.max(maxAlpha, alpha);
-      blockSpan[blk].min = Math.min(blockSpan[blk].min, alpha);
-      blockSpan[blk].max = Math.max(blockSpan[blk].max, alpha);
-      blockSpan[blk].seats++;
+      blockSpan[lb].min = Math.min(blockSpan[lb].min, alpha);
+      blockSpan[lb].max = Math.max(blockSpan[lb].max, alpha);
+      blockSpan[lb].seats++;
       const eye = add(add(pos, scale(facing, product.eyeOffset.value)), [0, 0, product.eyeHeight.value]);
       const id = `seat.${label}.${String(number).padStart(2, '0')}`;
+      // Removed by hand: the position keeps its number (so other seat ids stay put) but no seat is made.
+      if (removed.has(id)) {
+        dropped.removed++;
+        continue;
+      }
       const frame: Frame = { origin: pos, xAxis: right, yAxis: facing, zAxis: cross(right, facing) };
       const rec: SeatRecord = {
         id,
@@ -269,9 +312,10 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
       // Telescopic wagons: one per row block, an open deck (the rows in front slide underneath) plus a
       // back riser up to the next deck. Decks of neighbouring blocks meet on the aisle centre line.
       const deckT = c.transformation.deckThickness;
-      const nextDeckBottom = floor + (i + 1) * s.riserHeight - deckT;
+      const nextDeckBottom = floor + rowGeom(s, i + 1, fullWidth).rise - deckT;
       blockSpan.forEach((span, b) => {
         if (!span.seats) return;
+        const id = blockIds[b];
         const a0 = b === 0 ? span.min - margin : aisleAngles[b - 1];
         const a1 = b === bounds.length - 1 ? span.max + margin : aisleAngles[b];
         const sector = (inner: number, outer: number, zBottom: number, zTop: number): Geometry => ({
@@ -284,31 +328,31 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
           zBottom,
           zTop,
         });
-        const meta = { row: label, block: b, riser_m: s.riserHeight, tier_top_z: +z.toFixed(4), row_pitch_m: s.rowPitch, seats: span.seats };
-        if (i > 0)
+        const meta = { row: label, block: id, riser_m: s.riserHeight, tier_top_z: +z.toFixed(4), row_pitch_m: s.rowPitch, seats: span.seats };
+        if (rise > 0)
           objects.push({
-            id: `tier.${label}.b${b}`,
-            name: `Wagon_Deck_${label}_${b}`,
+            id: `tier.${label}.b${id}`,
+            name: `Wagon_Deck_${label}_${id}`,
             layer: '02_AUDIENCE/Seating_Tiers',
             category: 'SeatingTier',
             geometry: sector(r - s.rowPitch / 2, r + s.rowPitch / 2, z - deckT, z),
-            parentAssembly: wagonId(label, b),
+            parentAssembly: wagonId(label, id),
             operatingState: 'all',
             metadata: { ...meta, tier_bottom_z: +(z - deckT).toFixed(4), construction: 'telescopic wagon deck (conceptual)' },
           });
-        if (i < s.rowCount - 1 && nextDeckBottom > z + 1e-6)
+        if (i < N - 1 && nextDeckBottom > z + 1e-6)
           objects.push({
-            id: `riser.${label}.b${b}`,
-            name: `Wagon_Riser_${label}_${b}`,
+            id: `riser.${label}.b${id}`,
+            name: `Wagon_Riser_${label}_${id}`,
             layer: '02_AUDIENCE/Seating_Tiers',
             category: 'SeatingRiser',
             geometry: sector(r + s.rowPitch / 2 - 0.03, r + s.rowPitch / 2, z, nextDeckBottom),
-            parentAssembly: wagonId(label, b),
+            parentAssembly: wagonId(label, id),
             operatingState: 'all',
-            metadata: { row: label, block: b, construction: 'telescopic wagon back riser (conceptual)' },
+            metadata: { row: label, block: id, construction: 'telescopic wagon back riser (conceptual)' },
           });
       });
-    } else if (i > 0 && number > 0) {
+    } else if (rise > 0 && number > 0) {
       // Fixed tier platform under the seats actually generated in this row (row A sits on the main floor).
       objects.push({
         id: `tier.${label}`,
@@ -334,6 +378,10 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
   const issues: Issue[] = [];
   if (dropped.sphere)
     issues.push({ severity: 'info', code: 'seats-dropped-sphere', message: `${dropped.sphere} seat positions fall inside the ${s.screenClearance.toFixed(2)} m screen clearance and were not generated.`, path: 'seating.screenClearance' });
+  if (telescopic && (s.floorRows ?? 0) > 0)
+    issues.push({ severity: 'info', code: 'floor-rows-stay', message: `The ${s.floorRows} full floor row${s.floorRows === 1 ? '' : 's'} have no rake to nest under: they fold in place and stay on the floor in the standing state.`, path: 'seating.floorRows' });
+  if (dropped.removed)
+    issues.push({ severity: 'info', code: 'seats-removed', message: `${dropped.removed} seat${dropped.removed === 1 ? '' : 's'} removed by hand.`, path: 'seating.removedSeats' });
   if (dropped.stage)
     issues.push({ severity: 'info', code: 'seats-dropped-stage', message: `${dropped.stage} seat positions overlap the stage zone (+1 m) and were not generated.`, path: 'stage' });
   if (!seats.length) issues.push({ severity: 'warning', code: 'no-seats', message: 'No seats fit the current geometry.', path: 'seating' });

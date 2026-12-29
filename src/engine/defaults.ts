@@ -31,6 +31,9 @@ export const OM_300_FLAGSHIP: VenueConfiguration = {
     rowCurvature: 1,
     rearExtension: 0,
     centreBlockWeight: 1,
+    aisleLayout: 'radial',
+    floorRows: 0,
+    removedSeats: [],
   },
   stage: { type: 'cinematic', width: 9, depth: 3.2, height: 0.9, centerY: 9.0, attached: true, backReach: 1, sideReach: 1 },
   envelope: { serviceZone: 1.5, overheadClearance: 2.0 },
@@ -112,6 +115,9 @@ export function normalizeConfig(raw: VenueConfiguration & { ledPreview?: { enabl
   c.seating.rowCurvature ??= 1;
   c.seating.rearExtension ??= 0;
   c.seating.centreBlockWeight ??= 1;
+  c.seating.aisleLayout ??= 'radial';
+  c.seating.floorRows ??= 0;
+  c.seating.removedSeats ??= [];
   c.structure ??= { ...cloneConfig(OM_300_FLAGSHIP).structure, enabled: false };
   return c;
 }

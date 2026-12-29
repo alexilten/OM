@@ -12,7 +12,7 @@ import { generateTransformation, translateGeometry } from './kinetics';
 import { generateLed } from './led';
 import { mediaMetrics, mediaObjects, referenceObjects, ringOf, sphereRadiusAt } from './media';
 import { carriageOf, checkProscenium, heldOffset, prosceniumObjects, prosceniumSector } from './proscenium';
-import { generateSeating } from './seating';
+import { blockCount, generateSeating } from './seating';
 import { generateStructure, structureLayout } from './structure';
 import { generateSystems } from './systems';
 import type { Issue, Metric, VenueConfiguration, VenueModel } from './types';
@@ -80,7 +80,7 @@ export function generateVenue(config: VenueConfiguration): VenueModel {
   const span = config.media.azimuthRightDeg - config.media.azimuthLeftDeg;
   const wraps = seats.map((s) => s.planWrapDeg ?? 0);
   const best = seats.length ? seats.reduce((a, b) => (b.distanceFromOrigin < a.distanceFromOrigin ? b : a)) : undefined;
-  const blockCounts = Array.from({ length: config.seating.aisleCount + 1 }, (_, b) => seats.filter((s) => s.block === b).length);
+  const blockCounts = Array.from({ length: blockCount(config.seating) }, (_, b) => seats.filter((s) => s.block === b).length);
 
   const audience: Metric[] = [
     { key: 'aud.seats', label: 'Seated capacity', value: seats.length, unit: 'count', quality: 'exact', group: 'Audience' },

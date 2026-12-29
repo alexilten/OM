@@ -33,7 +33,12 @@ describe('Seating shaping sliders', () => {
     }
     const flat = venue((x) => (x.seating.rowCurvature = 0.25));
     const turn = (m: ReturnType<typeof generateVenue>) => Math.max(...m.seats.map((s) => Math.abs(Math.atan2(s.facing[0], s.facing[1]))));
-    expect(turn(flat)).toBeLessThan(turn(venue()) * 0.6);
+    expect(turn(flat)).toBeLessThan(turn(venue()) * 0.75);
+    // 0 = straight, front-facing rows.
+    const straight = venue((x) => (x.seating.rowCurvature = 0));
+    expect(turn(straight)).toBeLessThan(1e-3);
+    const ys = straight.seats.filter((s) => s.row === 'A').map((s) => s.position[1]);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.005);
   });
 
   it('extends seating through the open rear only', () => {
@@ -58,5 +63,38 @@ describe('Seating shaping sliders', () => {
     expect(mid).toBeGreaterThan(118);
     expect(l).toBeLessThan(93);
     expect(l).toBe(r);
+  });
+
+  it('puts aisles only at the row ends with the side-aisle layout', () => {
+    const m = venue((c) => (c.seating.aisleLayout = 'sides'));
+    expect(metric(m, 'aud.blocks')).toBe(String(m.seats.length));
+    expect(m.seats.every((s) => s.block === 0)).toBe(true);
+    // No gap inside a row wider than one seat.
+    const row = m.seats.filter((s) => s.row === 'E').sort((a, b) => a.position[0] - b.position[0]);
+    for (let k = 1; k < row.length; k++) expect(Math.hypot(row[k].position[0] - row[k - 1].position[0], row[k].position[1] - row[k - 1].position[1])).toBeLessThan(0.7);
+  });
+
+  it('adds full floor rows in front of the rake, on the main floor', () => {
+    const m = venue((c) => {
+      c.seating.floorRows = 2;
+      c.seating.rowCurvature = 0;
+    });
+    const floor = OM_300_FLAGSHIP.floor.mainFloorElevation;
+    const front = m.seats.filter((s) => s.rowIndex < 3);
+    expect(front.length).toBeGreaterThan(0);
+    for (const s of front) expect(s.position[2]).toBeCloseTo(floor, 9);
+    const yA = m.seats.find((s) => s.row === 'A')!.position[1];
+    const yC = m.seats.find((s) => s.row === 'C')!.position[1];
+    expect(yA - yC).toBeCloseTo(2 * OM_300_FLAGSHIP.seating.rowPitch, 3);
+    expect(m.issues.filter((i) => i.code === 'kin-collision')).toHaveLength(0);
+  });
+
+  it('removes seats by id without renumbering the rest', () => {
+    const base = venue();
+    const m = venue((c) => (c.seating.removedSeats = ['seat.C.05']));
+    expect(m.seats.length).toBe(base.seats.length - 1);
+    expect(m.seats.find((s) => s.id === 'seat.C.05')).toBeUndefined();
+    expect(m.seats.find((s) => s.id === 'seat.C.06')!.position).toEqual(base.seats.find((s) => s.id === 'seat.C.06')!.position);
+    expect(m.objects.find((o) => o.id === 'eye.C.05')).toBeUndefined();
   });
 });

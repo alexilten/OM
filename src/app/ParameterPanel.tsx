@@ -35,8 +35,9 @@ const SEATING: FieldSpec[] = [
   F('seating.screenClearance', 'Screen clearance', 'length', 0, 4, 0.05, 'Minimum plan distance from any seat to the sphere at eye height. Seats inside it are not generated.'),
 ];
 const SEATING_SHAPE: FieldSpec[] = [
-  F('seating.rowCurvature', 'Row curvature', 'value', 0.1, 1, 0.01, '1 = rows are arcs about the seating position (today). Lower values flatten the rows towards a front-facing theatre: the rows stay concentric about a centre further forward, keep their length, and the seats turn to face it.'),
+  F('seating.rowCurvature', 'Row curvature', 'value', 0, 1, 0.01, '1 = rows are arcs about the seating position. Lower values flatten the rows towards a front-facing theatre; 0 = straight rows with every seat facing +Y. Rows stay concentric about a centre further forward and grow towards the full sphere width as they flatten; the screen clearance trims their ends.'),
   F('seating.rearExtension', 'Rear extension', 'length', 0, 8, 0.05, 'Lets rows run past the screen-clearance line where there is no screen: through the open back, outside the media azimuth. 0 = the clearance applies all round. Add rows to fill the extra depth.'),
+  F('seating.floorRows', 'Front floor rows', 'count', 0, 6, 1, 'Full rows on the main floor in front of the first raked row, one row pitch apart. With telescopic seating they fold in place and stay on the floor in the standing state.'),
   F('seating.centreBlockWeight', 'Centre block width', 'value', 0.5, 3, 0.05, 'Width of the centre block(s) relative to each side block. Above 1 the aisles move outwards, giving the central seats more of each row.'),
 ];
 const STAGE: FieldSpec[] = [
@@ -133,6 +134,8 @@ function SeatingPosition() {
 /** Live trade-off readout for the seating shaping sliders. */
 function SeatingReadout() {
   const metrics = useStudio((s) => s.model.metrics);
+  const removed = useStudio((s) => s.config.seating.removedSeats ?? []);
+  const setParam = useStudio((s) => s.setParam);
   const units = useStudio((s) => s.units);
   const g = (k: string) => metrics.find((m) => m.key === k);
   const n = (k: string) => Number(g(k)?.value ?? 0);
@@ -158,6 +161,14 @@ function SeatingReadout() {
       </div>
       <div className="wide" title="Seats per aisle block, left to right">
         <span>blocks {String(g('aud.blocks')?.value ?? '')} · median wrap {n('aud.wrapMedian').toFixed(0)}°</span>
+      </div>
+      <div className="wide readout" title="Click a seat in the view, then Delete seat (or press Delete)">
+        <span>{removed.length ? `${removed.length} seat${removed.length === 1 ? '' : 's'} removed by hand` : 'Click a seat to remove it'}</span>
+        {removed.length > 0 && (
+          <button className="ghost" onClick={() => setParam('seating.removedSeats', [])}>
+            Restore all
+          </button>
+        )}
       </div>
     </div>
   );
@@ -242,6 +253,7 @@ function SectionControls() {
 
 export function ParameterPanel() {
   const config = useStudio((s) => s.config);
+  const sides = config.seating.aisleLayout === 'sides';
   const setParam = useStudio((s) => s.setParam);
   const mediaDisplay = useStudio((s) => s.mediaDisplay);
   const setMediaDisplay = useStudio((s) => s.setMediaDisplay);
@@ -284,11 +296,20 @@ export function ParameterPanel() {
           ))}
         </select>
         <SeatingPosition />
-        {SEATING.map((f) => (
+        <div className="row-label">Aisles</div>
+        <Segmented
+          value={config.seating.aisleLayout ?? 'radial'}
+          options={[
+            { value: 'radial', label: 'Radial blocks' },
+            { value: 'sides', label: 'Sides only' },
+          ]}
+          onChange={(v) => setParam('seating.aisleLayout', v)}
+        />
+        {SEATING.filter((f) => !(sides && f.path === 'seating.aisleCount')).map((f) => (
           <ParamField key={f.path} spec={f} />
         ))}
         <div className="row-label">Layout shaping</div>
-        {SEATING_SHAPE.map((f) => (
+        {SEATING_SHAPE.filter((f) => !(sides && f.path === 'seating.centreBlockWeight')).map((f) => (
           <ParamField key={f.path} spec={f} />
         ))}
         <SeatingReadout />

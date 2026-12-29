@@ -14,7 +14,7 @@
  */
 import { ringOf, sphereRadiusAt } from './media';
 import { onStage, sample, stageFootprint } from './stage';
-import { inScreenAzimuth, rowArc } from './seating';
+import { inScreenAzimuth, rowArc, rowGeom } from './seating';
 import { carriageBox, carriageLegs, carriageOf, HALVES, halfId, halfSector, movesOnTimeline, prosceniumSector } from './proscenium';
 import type { Geometry, Issue, Metric, SeatRecord, VenueConfiguration, VenueObject, Vec3 } from './types';
 
@@ -256,8 +256,8 @@ export function generateTransformation(c: VenueConfiguration, objects: VenueObje
       const memberSeats = members.map((m) => seatById.get(m.id)).filter((x): x is SeatRecord => !!x);
       if (!memberSeats.length) continue;
       const { rowIndex: i, row, block } = memberSeats[0];
-      const { radius: r, centerY: cy } = rowArc(s, i);
-      const z = floor + i * s.riserHeight;
+      const { radius: r, centerY: cy, rise, floorRow } = rowGeom(s, i, 2 * (c.sphere.radius + ringOf(c)));
+      const z = floor + rise;
       const deck = members.find((m) => m.category === 'SeatingTier');
       const riser = members.find((m) => m.category === 'SeatingRiser');
       let a0: number;
@@ -272,7 +272,8 @@ export function generateTransformation(c: VenueConfiguration, objects: VenueObje
       const top = Math.max(z + t.foldedSeatHeight, riser ? sectorOf(riser).zTop : -Infinity);
       const envelope: Envelope = { kind: 'sector', center: [0, cy], r0: r - s.rowPitch / 2, r1: r + s.rowPitch / 2, a0, a1, z0: deck ? z - t.deckThickness : floor, z1: top };
       const beta = (a0 + a1) / 2;
-      const nests = (lastRowOfBlock.get(block) ?? i) - i;
+      // Full floor rows sit on the main floor ahead of the rake with nothing to nest under: they fold and stay.
+      const nests = floorRow ? 0 : (lastRowOfBlock.get(block) ?? i) - i;
       // Nest under the back row, but stop short where the block's outer corners would reach the screen
       // (back rows lose seats near the sphere, so the back row can be narrower than this wagon).
       const dir: Vec3 = [Math.sin(beta), -Math.cos(beta), 0];
@@ -550,10 +551,10 @@ function standingArea(c: VenueConfiguration, tr: TransformationModel) {
   if (c.transformation.seating === 'telescopic') for (const a of tr.assemblies) if (a.kind === 'telescopic-wagon') obstacles.push({ e: a.envelope, d: pose.offsets.get(a.id)! });
   if (c.transformation.seating === 'fixed') {
     const s = c.seating;
-    const first = rowArc(s, 0);
-    const last = rowArc(s, s.rowCount - 1);
+    const first = rowArc(s, -(s.floorRows ?? 0));
+    const last = rowArc(s, s.rowCount - 1, 2 * (c.sphere.radius + ringOf(c)));
     const r0 = first.radius - s.rowPitch / 2;
-    obstacles.push({ e: { kind: 'sector', center: [0, first.centerY], r0, r1: r0 + s.rowCount * s.rowPitch, a0: -last.half, a1: last.half, z0: floor, z1: floor + 1 }, d: [0, 0, 0] });
+    obstacles.push({ e: { kind: 'sector', center: [0, first.centerY], r0, r1: r0 + ((s.floorRows ?? 0) + s.rowCount) * s.rowPitch, a0: -last.half, a1: last.half, z0: floor, z1: floor + 1 }, d: [0, 0, 0] });
   }
   const liftsFlush = tr.assemblies.some((a) => a.kind === 'stage-lift');
   const deck = stageFootprint(c);
