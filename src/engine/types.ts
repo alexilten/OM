@@ -100,7 +100,7 @@ export interface SeatingLayout {
    */
   screenClearance: number;
   /**
-   * Row curvature, 1 = rows are arcs about the layout origin (today), towards 0.1 = nearly straight,
+   * Row curvature, 1 = rows are arcs about the layout origin (today), 0 = straight,
    * front-facing theatre rows. Rows stay concentric about a centre moved forward along +Y; each row
    * keeps the width of the original fan and seats face the new centre.
    */
@@ -112,6 +112,12 @@ export interface SeatingLayout {
   rearExtension?: number;
   /** Width of the centre block(s) relative to each side block. 1 = equal blocks. */
   centreBlockWeight?: number;
+  /** 'radial' = aisles split the fan into blocks (aisleCount); 'sides' = unbroken rows, an aisle at each end. */
+  aisleLayout?: 'radial' | 'sides';
+  /** Full rows on the main floor in front of the first raked row (no aisles across them). */
+  floorRows?: number;
+  /** Seat ids removed by hand. Positions keep their numbers, so the other ids do not change. */
+  removedSeats?: string[];
 }
 
 export type StageType = 'minimal' | 'concert' | 'cinematic' | 'proscenium' | 'central' | 'custom';

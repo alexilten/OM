@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import type { Vec3 } from '../engine/types';
 import { DEFAULT_ANALYSIS, GRADES, METRIC_INFO, type ImmersionMetricKey, type SeatAnalysis } from '../engine/immersion';
 import { formatLength } from '../engine/units';
@@ -14,6 +15,27 @@ export function SelectionPanel() {
   const fov = useStudio((s) => s.fov);
   const setFov = useStudio((s) => s.setFov);
   const analysis = useStudio((s) => s.analysis);
+  const setParam = useStudio((s) => s.setParam);
+  const isSeat = !!id && model.seats.some((s) => s.id === id);
+  const removeSeat = () => {
+    if (!id) return;
+    const removed = useStudio.getState().config.seating.removedSeats ?? [];
+    setParam('seating.removedSeats', [...removed.filter((x) => x !== id), id]);
+    select(null);
+  };
+  useEffect(() => {
+    if (!isSeat) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        removeSeat();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
   if (!id) return null;
   const o = model.objects.find((x) => x.id === id);
   if (!o) return null;
@@ -64,6 +86,9 @@ export function SelectionPanel() {
         <>
           <button className="primary block" onClick={() => viewFromSeat(seat.id)}>
             VIEW FROM THIS SEAT
+          </button>
+          <button className="ghost block danger" title="Remove this seat (Delete key). Restore from Seating → Layout shaping." onClick={removeSeat}>
+            Delete seat
           </button>
           <div className="field compact">
             <div className="field-head">
