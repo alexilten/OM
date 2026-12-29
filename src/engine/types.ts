@@ -114,6 +114,11 @@ export interface SeatingLayout {
   centreBlockWeight?: number;
   /** 'radial' = aisles split the fan into blocks (aisleCount); 'sides' = unbroken rows, an aisle at each end. */
   aisleLayout?: 'radial' | 'sides';
+  /**
+   * Slides the whole seating formation back (−Y) by this much, unchanged: rows, seat count and aisles
+   * are laid out as at pushBack 0, then moved. Only the screen (not the open rear) still trims it.
+   */
+  pushBack?: number;
   /** Full rows on the main floor in front of the first raked row (no aisles across them). */
   floorRows?: number;
   /** Seat ids removed by hand. Positions keep their numbers, so the other ids do not change. */

@@ -71,7 +71,7 @@ export function rowArc(s: VenueConfiguration['seating'], i: number, fullWidth = 
   // diameter, so straight rows run wall to wall and the screen clearance trims their ends).
   const length = k >= 1 ? A * r : k * A * r + (1 - k) * Math.max(A * r, fullWidth);
   const half = k >= 1 ? A / 2 : length / 2 / radius;
-  return { centerY: s.focusY + shift, radius, half, shift };
+  return { centerY: s.focusY + shift - (s.pushBack ?? 0), radius, half, shift };
 }
 
 /**
@@ -175,6 +175,9 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
 
   const fractions = blockFractions(s.aisleCount + 1, s.centreBlockWeight ?? 1);
   const N = totalRows(s);
+  const pb = s.pushBack ?? 0;
+  const screenLimitAt = (z: number) => sphereRadiusAt(R, z, ringOf(c)) - s.screenClearance;
+  const screenMargin = (s.screenClearance + 1) / (R + ringOf(c));
   // Row ends seen from the shared row centre, for the side-aisle stairs (sides layout only).
   const rowEnds: ({ i: number; r: number; cy: number; z: number; label: string; min: number; max: number } | undefined)[] = [];
   const fullWidth = 2 * (R + ringOf(c));
@@ -226,7 +229,13 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
         [w / 2, d / 2],
         [-w / 2, d / 2],
       ].map(([x, y]) => add(add(pos, scale(right, x)), scale(facing, y)));
-      if (corners.some((p) => Math.hypot(p[0], p[1]) > seatPlanLimit(c, p[0], p[1], eyeZ))) {
+      // Push back: the formation is laid out (and trimmed) where it stood before the push, then slides
+      // back as one piece. After the slide only the screen itself still trims it; the open rear does not.
+      if (corners.some((p) => Math.hypot(p[0], p[1] + pb) > seatPlanLimit(c, p[0], p[1] + pb, eyeZ))) {
+        dropped.sphere++;
+        return [];
+      }
+      if (pb > 0 && corners.some((p) => Math.hypot(p[0], p[1]) > screenLimitAt(eyeZ) && inScreenAzimuth(c, Math.atan2(p[0], p[1]), screenMargin))) {
         dropped.sphere++;
         return [];
       }

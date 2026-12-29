@@ -36,6 +36,7 @@ const SEATING: FieldSpec[] = [
 ];
 const SEATING_SHAPE: FieldSpec[] = [
   F('seating.rowCurvature', 'Row curvature', 'value', 0, 1, 0.01, '1 = rows are arcs about the seating position. Lower values flatten the rows towards a front-facing theatre; 0 = straight rows with every seat facing +Y. Rows stay concentric about a centre further forward and grow towards the full sphere width as they flatten; the screen clearance trims their ends.'),
+  F('seating.pushBack', 'Push whole layout back', 'length', 0, 15, 0.05, 'Slides the whole seating formation back (−Y) as one piece, keeping its rows, aisles and seat count. Unlike Seating position Y, seats that move out through the open back of the screen are kept; only seats that would come too close to the screen itself are dropped.'),
   F('seating.rearExtension', 'Rear extension', 'length', 0, 8, 0.05, 'Lets rows run past the screen-clearance line where there is no screen: through the open back, outside the media azimuth. 0 = the clearance applies all round. Add rows to fill the extra depth.'),
   F('seating.floorRows', 'Front floor rows', 'count', 0, 6, 1, 'Full rows on the main floor in front of the first raked row, one row pitch apart. With telescopic seating they fold in place and stay on the floor in the standing state.'),
   F('seating.centreBlockWeight', 'Centre block width', 'value', 0.5, 3, 0.05, 'Width of the centre block(s) relative to each side block. Above 1 the aisles move outwards, giving the central seats more of each row.'),
