@@ -121,6 +121,14 @@ export interface SeatingLayout {
   pushBack?: number;
   /** Full rows on the main floor in front of the first raked row (no aisles across them). */
   floorRows?: number;
+  /**
+   * How tiers and side aisles treat the row ends. 'follow' (default): as generated, seats removed by
+   * hand leave their riser base. 'clean': tiers, wagons and aisle stairs hug the seats that are left.
+   * 'optimized': clean, plus (side aisles) the row ends are trimmed into a few straight aisle runs.
+   */
+  aisleLine?: 'follow' | 'clean' | 'optimized';
+  /** Optimized aisles: seats the optimizer will give up to avoid one jog (higher = simpler, fewer seats). */
+  aisleJogCost?: number;
   /** Seat ids removed by hand. Positions keep their numbers, so the other ids do not change. */
   removedSeats?: string[];
 }
