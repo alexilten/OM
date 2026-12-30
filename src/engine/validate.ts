@@ -70,6 +70,9 @@ export function validateConfig(c: VenueConfiguration): Issue[] {
   else if (ring > 0 && c.media.elevationUpperDeg > 89.9 && ring < 1.5)
     warn('sphere.ringRadius', 'ring-opening', `The top opening is only ${(2 * ring).toFixed(1)} m across; too small for rigging access.`);
 
+  const op = c.media.opening;
+  if (op !== undefined && (!finite(op) || op < 0 || op > 1)) err('media.opening', 'media-opening', 'Screen opening must be between 0 and 1.');
+  else if (op && ring > 0) warn('media.opening', 'media-opening-torus', 'Screen opening applies to the sphere form only; the torus keeps its own profile.');
   const { azimuthLeftDeg: aL, azimuthRightDeg: aR, elevationLowerDeg: eL, elevationUpperDeg: eU } = c.media;
   if (aL < -180 || aR > 180) err('media.azimuthLeftDeg', 'azimuth-range', 'Azimuth limits must lie within ±180°.');
   if (aR - aL < 1) err('media.azimuthRightDeg', 'azimuth-order', 'Right azimuth must exceed left azimuth by at least 1°.');

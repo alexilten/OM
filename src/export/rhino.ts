@@ -13,7 +13,7 @@
  */
 import type rhino3dmFactory from 'rhino3dm';
 import { LAYERS, ROOT_LAYER, rhinoLayerPath } from '../engine/layers';
-import { surfacePoint } from '../engine/coordinates';
+import { add, surfacePoint } from '../engine/coordinates';
 import { analysisObjects, seatAnalysisMetadata, type ImmersionAnalysis } from '../engine/immersion';
 import { posedObjects, poseAt } from '../engine/kinetics';
 import { spherePatchNurbs } from '../engine/nurbs';
@@ -139,15 +139,13 @@ export function toRhinoGeometry(rh: Rhino, g: Geometry): GeometryBase {
     }
     case 'latitudeArc': {
       const m = (g.azimuth0 + g.azimuth1) / 2;
-      return rh.ArcCurve.createFromArc(
-        rh.Arc.createFromPoints(surfacePoint(g.radius, g.azimuth0, g.elevation, g.ring), surfacePoint(g.radius, m, g.elevation, g.ring), surfacePoint(g.radius, g.azimuth1, g.elevation, g.ring)),
-      );
+      const at = (az: number) => add(surfacePoint(g.radius, az, g.elevation, g.ring), g.offset ?? [0, 0, 0]);
+      return rh.ArcCurve.createFromArc(rh.Arc.createFromPoints(at(g.azimuth0), at(m), at(g.azimuth1)));
     }
     case 'meridianArc': {
       const m = (g.elevation0 + g.elevation1) / 2;
-      return rh.ArcCurve.createFromArc(
-        rh.Arc.createFromPoints(surfacePoint(g.radius, g.azimuth, g.elevation0, g.ring), surfacePoint(g.radius, g.azimuth, m, g.ring), surfacePoint(g.radius, g.azimuth, g.elevation1, g.ring)),
-      );
+      const at = (el: number) => add(surfacePoint(g.radius, g.azimuth, el, g.ring), g.offset ?? [0, 0, 0]);
+      return rh.ArcCurve.createFromArc(rh.Arc.createFromPoints(at(g.elevation0), at(m), at(g.elevation1)));
     }
     case 'sphere':
       // The torus form's reference is the outer half of the torus (elevation ±90°), as one exact rational

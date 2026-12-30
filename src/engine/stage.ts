@@ -4,7 +4,7 @@
  * (`backReach`) and out to the sides (`sideReach`) until it meets the screen, where it is trimmed exactly
  * to the screen's plan circle at deck height. The outline is lines and arcs, so Rhino gets a clean edge.
  */
-import { ringOf, sphereRadiusAt } from './media';
+import { ringOf, screenFrame, sphereRadiusAt } from './media';
 import type { PlanSegment, VenueConfiguration } from './types';
 
 /** Gap left between the deck edge and the screen surface (m); a lift keeps the machinery clearance. */
@@ -32,7 +32,22 @@ export function attachedStage(c: VenueConfiguration) {
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
-export function stageFootprint(c: VenueConfiguration): StageFootprint {
+/** The deck in the world. Joined to an opened screen, it is trimmed to the opened sphere (built in its frame). */
+export function stageFootprint(world: VenueConfiguration): StageFootprint {
+  const { c, back } = screenFrame(world);
+  const fp = stageFootprintLocal(c);
+  if (!back || !fp.attached) return back ? stageFootprintLocal(world) : fp;
+  const m = (p: P): P => [p[0], p[1] - back];
+  return {
+    ...fp,
+    segments: fp.segments.map((s) => (s.kind === 'line' ? { ...s, a: m(s.a), b: m(s.b) } : { ...s, center: m(s.center) })),
+    min: m(fp.min),
+    max: m(fp.max),
+    rects: fp.rects.map((r) => ({ min: m(r.min), max: m(r.max) })),
+  };
+}
+
+function stageFootprintLocal(c: VenueConfiguration): StageFootprint {
   const st = c.stage;
   const hw = st.width / 2;
   const y0 = st.centerY - st.depth / 2;

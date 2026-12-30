@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { M_PER_FT } from '../engine/units';
+import { screenFrame } from '../engine/media';
 import { SEATING_PRODUCTS } from '../library/seating';
 import type { StageType } from '../engine/types';
 import { NumberInput, ParamField, Section, Segmented, Toggle, type FieldSpec } from './ui/ParamField';
@@ -19,6 +20,7 @@ const MEDIA: FieldSpec[] = [
   F('media.azimuthRightDeg', 'Right azimuth', 'angle', 0, 180, 1, 'Right edge of the screen, measured from +Y (forward).'),
   F('media.elevationLowerDeg', 'Lower elevation', 'angle', -60, 45, 0.5, 'Lower screen edge, degrees above the sphere equator (the horizon at the reference eye point).'),
   F('media.elevationUpperDeg', 'Upper elevation', 'angle', 0, 90, 0.5, 'Upper screen edge. 90° closes the screen at the zenith (spherical cap).'),
+  F('media.opening', 'Opening', 'value', 0, 1, 0.01, '0 = the screen is part of the reference sphere. Higher values open it out onto a larger sphere that still touches the original at the front centre on the horizon: the centre slides back, the sides swing outwards and every arc keeps its length, so the LED, structure and rigging stay on one clean sphere. The edge angles above are measured on the reference sphere.'),
 ];
 const FLOOR: FieldSpec[] = [
   F('floor.mainFloorElevation', 'Main floor elevation', 'length', -6, -0.5, 0.05, 'Main floor relative to the sphere centre. Moving it never moves the sphere.'),
@@ -209,6 +211,9 @@ function MediaControls() {
   const media = useStudio((s) => s.config.media);
   const setParam = useStudio((s) => s.setParam);
   const [symmetric, setSymmetric] = useState(media.azimuthLeftDeg === -media.azimuthRightDeg);
+  const config = useStudio((s) => s.config);
+  const torus = (config.sphere.ringRadius ?? 0) > 0;
+  const opened = screenFrame(config);
   return (
     <>
       <div className="coverage">
@@ -233,6 +238,12 @@ function MediaControls() {
       <ParamField spec={MEDIA[1]} mirror={symmetric ? 'media.azimuthLeftDeg' : undefined} />
       <ParamField spec={MEDIA[2]} />
       <ParamField spec={MEDIA[3]} />
+      {!torus && <ParamField spec={MEDIA[4]} />}
+      {!torus && opened.back > 0 && (
+        <p className="hint">
+          Opened sphere R {opened.c.sphere.radius.toFixed(2)} m, centre {opened.back.toFixed(2)} m behind the origin; {(opened.c.media.azimuthRightDeg - opened.c.media.azimuthLeftDeg).toFixed(0)}° × {(opened.c.media.elevationUpperDeg - opened.c.media.elevationLowerDeg).toFixed(1)}° on it.
+        </p>
+      )}
     </>
   );
 }

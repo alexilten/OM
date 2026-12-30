@@ -1,5 +1,5 @@
 /** Stage generator and architectural envelope (subsystems 6 and 8, Round 01 scope). */
-import { mediaBounds, ringOf, sphereRadiusAt } from './media';
+import { mediaBounds, ringOf, screenFrame, sphereRadiusAt } from './media';
 import { stageFootprint } from './stage';
 import type { Issue, Metric, VenueConfiguration, VenueObject, Vec3 } from './types';
 
@@ -60,9 +60,13 @@ export interface EnvelopeExtents {
 }
 
 export function envelopeExtents(c: VenueConfiguration): EnvelopeExtents {
-  const b = mediaBounds(c.sphere.radius, c.media);
-  const R = c.sphere.radius;
-  const half = ringOf(c) + R + c.envelope.serviceZone;
+  // An opened screen swings its sides out past the reference sphere: the envelope takes its plan extent.
+  const { c: sc, back } = screenFrame(c);
+  const b = mediaBounds(sc.sphere.radius, sc.media);
+  const R = sc.sphere.radius;
+  const reach = Math.max(-b.az0, b.az1);
+  const planHalf = back ? Math.max(c.sphere.radius, R * Math.sin(Math.min(reach, Math.PI / 2)), back - R * Math.cos(reach)) : ringOf(c) + R;
+  const half = planHalf + c.envelope.serviceZone;
   const topZ = R * Math.sin(b.el1) + c.envelope.overheadClearance;
   return { half, floorZ: c.floor.mainFloorElevation, slabBottom: c.floor.mainFloorElevation - c.floor.slabThickness, topZ };
 }

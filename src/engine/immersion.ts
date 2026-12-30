@@ -7,7 +7,7 @@
  * ramps and weights are meant to be tuned against physical tests and audience studies.
  */
 import { toDeg, toRad } from './coordinates';
-import { mediaBounds, ringOf } from './media';
+import { mediaBounds, ringOf, screenFrame } from './media';
 import type { SeatRecord, VenueConfiguration, VenueModel, VenueObject, Vec3 } from './types';
 
 export type ImmersionMetricKey =
@@ -122,7 +122,9 @@ interface Sample {
   area: number;
 }
 
-function screenSamples(c: VenueConfiguration, stepDeg = 3): Sample[] {
+function screenSamples(world: VenueConfiguration, stepDeg = 3): Sample[] {
+  // Sampled on the screen as built (the opened sphere, moved back into the world).
+  const { c, back } = screenFrame(world);
   const ring = ringOf(c);
   const b = mediaBounds(c.sphere.radius, c.media, ring);
   const nu = Math.max(4, Math.ceil(toDeg(b.az1 - b.az0) / stepDeg));
@@ -141,7 +143,7 @@ function screenSamples(c: VenueConfiguration, stepDeg = 3): Sample[] {
     const rc = ring + b.R * Math.cos(el);
     for (let i = 0; i < nu; i++) {
       const az = b.az0 + (i + 0.5) * du;
-      out.push({ p: [rc * Math.sin(az), rc * Math.cos(az), z], n: [Math.cos(el) * Math.sin(az), Math.cos(el) * Math.cos(az), Math.sin(el)], area });
+      out.push({ p: [rc * Math.sin(az), rc * Math.cos(az) - back, z], n: [Math.cos(el) * Math.sin(az), Math.cos(el) * Math.cos(az), Math.sin(el)], area });
     }
   }
   return out;

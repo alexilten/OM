@@ -18,7 +18,7 @@
  */
 import { getLedProduct, LED_PRODUCTS } from '../library/led';
 import { add, cross, dot, normalize, scale, sub, surfaceNormal, surfacePoint, toDeg, toRad } from './coordinates';
-import { mediaBounds, patchArea, ringOf } from './media';
+import { fromScreen, mediaBounds, patchArea, ringOf, screenFrame } from './media';
 import type { BlockDefinition, Frame, Issue, LedProduct, Metric, Vec3, VenueConfiguration, VenueObject } from './types';
 
 export type LedStrategy = 'rings' | 'spherical-tiles';
@@ -505,7 +505,8 @@ export function panelize(c: VenueConfiguration, p: LedProduct): Panelization {
 }
 
 /** Every library product on the current screen, for the comparison table and alternatives. */
-export function compareLedProducts(c: VenueConfiguration): LedSummary[] {
+export function compareLedProducts(world: VenueConfiguration): LedSummary[] {
+  const c = screenFrame(world).c;
   return LED_PRODUCTS.map((p) => panelize(c, p).summary);
 }
 
@@ -519,7 +520,14 @@ export interface LedResult {
 
 const mm = (v: number) => +(v * 1000).toFixed(2);
 
-export function generateLed(c: VenueConfiguration): LedResult {
+/** LED on the screen as it stands: built on the opened sphere when the screen is opened, then moved into place. */
+export function generateLed(world: VenueConfiguration): LedResult {
+  const { c, back } = screenFrame(world);
+  const r = generateLedLocal(c);
+  return back ? { ...r, objects: fromScreen(r.objects, back) } : r;
+}
+
+function generateLedLocal(c: VenueConfiguration): LedResult {
   if (!c.led.enabled) return { objects: [], blocks: [], metrics: [], issues: [] };
   const p = getLedProduct(c.led.productId)!;
   const { units, summary: s } = panelize(c, p);

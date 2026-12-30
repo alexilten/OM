@@ -63,6 +63,13 @@ export interface MediaSurfaceDefinition {
   elevationLowerDeg: number;
   /** Upper edge elevation in degrees. 90 closes the patch at the zenith. */
   elevationUpperDeg: number;
+  /**
+   * Opening, 0–1 (sphere form only). 0 is the screen on the reference sphere. Higher values open the screen
+   * out onto a larger sphere that touches the original at the front centre (azimuth 0 on the horizon): its
+   * centre slides back along −Y, its radius grows to R / (1 − 0.7·opening), and the edge angles shrink so
+   * every arc keeps its length. The LED, structure, rigging and proscenium follow the opened surface.
+   */
+  opening?: number;
 }
 
 export interface FloorDefinition {
@@ -428,9 +435,9 @@ export type Geometry =
   /** Full circle in a plane with the given normal. */
   | { kind: 'circle'; center: Vec3; normal: Vec3; radius: number }
   /** Arc of a latitude circle on the reference sphere. */
-  | { kind: 'latitudeArc'; radius: number; elevation: number; azimuth0: number; azimuth1: number; ring?: number }
+  | { kind: 'latitudeArc'; radius: number; elevation: number; azimuth0: number; azimuth1: number; ring?: number; offset?: Vec3 }
   /** Arc of a meridian on the reference sphere. */
-  | { kind: 'meridianArc'; radius: number; azimuth: number; elevation0: number; elevation1: number; ring?: number }
+  | { kind: 'meridianArc'; radius: number; azimuth: number; elevation0: number; elevation1: number; ring?: number; offset?: Vec3 }
   /** Sphere, or with `ring` > 0 the full torus about Z through `center`. */
   | { kind: 'sphere'; center: Vec3; radius: number; ring?: number }
   /** Exact azimuth/elevation-bounded patch of the origin-centred sphere (radians). */

@@ -3,7 +3,7 @@ import type { ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { surfaceNormal, surfacePoint, toDeg } from '../../engine/coordinates';
-import { mediaBounds, ringOf } from '../../engine/media';
+import { mediaBounds, ringOf, screenFrame } from '../../engine/media';
 import { sectionPlane, sphereSection } from '../../engine/section';
 import { GRADES } from '../../engine/immersion';
 import { poseAt, type Pose, type TransformationModel } from '../../engine/kinetics';
@@ -265,7 +265,12 @@ function SectionOverlay() {
   const res = useMemo(() => {
     if (!section.enabled) return null;
     const plane = sectionPlane(section);
-    const cut = sphereSection(plane, mediaBounds(config.sphere.radius, config.media, ringOf(config)));
+    // The section of the screen as built: an opened screen is a larger sphere centred behind the origin.
+    const { c: sc, back } = screenFrame(config);
+    const local = { ...plane, d: plane.d + plane.normal[1] * back };
+    const raw = sphereSection(local, mediaBounds(sc.sphere.radius, sc.media, ringOf(sc)));
+    const out = (p: Vec3): Vec3 => [p[0], p[1] - back, p[2]];
+    const cut = { full: raw.full.map(out), media: raw.media.map((r) => r.map(out)) };
     // Nudge overlay 2 cm into the kept half-space so the clipping plane never hides it.
     const n = plane.normal;
     const push = (p: Vec3): Vec3 => [p[0] - n[0] * 0.02, p[1] - n[1] * 0.02, p[2] - n[2] * 0.02];
@@ -362,7 +367,7 @@ export function VenueScene() {
       ) : pieces.length ? (
         pieces.filter(shown).map((o) => <MediaSurface key={o.id} o={o} offset={patchOffset(o, offsetOf)} />)
       ) : (
-        shown(media) && <MediaSurface o={media} />
+        shown(media) && <MediaSurface o={media} offset={patchOffset(media, offsetOf)} />
       )}
       {show && (
         <>

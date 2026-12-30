@@ -12,10 +12,12 @@
  * the back row of that block, leaving `nestOffset` between wagons. A wagon only clears the deck above
  * if folded seats + deck fit within the riser, which the collision check verifies rather than assumes.
  */
-import { ringOf, sphereRadiusAt } from './media';
+import { ringOf, screenFrame, sphereRadiusAt } from './media';
 import { onStage, sample, stageFootprint } from './stage';
 import { inScreenAzimuth, rowArc, rowGeom } from './seating';
 import { carriageBox, carriageLegs, carriageOf, HALVES, halfId, halfSector, movesOnTimeline, prosceniumSector } from './proscenium';
+import { translateGeometry } from './coordinates';
+export { translateGeometry };
 import type { Geometry, Issue, Metric, SeatRecord, VenueConfiguration, VenueObject, Vec3 } from './types';
 
 export type AssemblyKind = 'telescopic-wagon' | 'stage-lift' | 'proscenium';
@@ -102,33 +104,6 @@ export function poseAt(tr: TransformationModel, t: number): Pose {
 }
 
 /** A posed copy of one geometry (translation only; machinery never rotates in this round). */
-export function translateGeometry(g: Geometry, d: Vec3): Geometry {
-  const p = (v: Vec3): Vec3 => [v[0] + d[0], v[1] + d[1], v[2] + d[2]];
-  switch (g.kind) {
-    case 'point':
-      return { ...g, p: p(g.p) };
-    case 'line':
-      return { ...g, a: p(g.a), b: p(g.b) };
-    case 'polyline':
-      return { ...g, points: g.points.map(p) };
-    case 'spherePatch':
-      return { ...g, offset: p(g.offset ?? [0, 0, 0]) };
-    case 'box':
-      return { ...g, min: p(g.min), max: p(g.max) };
-    case 'annularSector':
-      return { ...g, center: [g.center[0] + d[0], g.center[1] + d[1]], zBottom: g.zBottom + d[2], zTop: g.zTop + d[2] };
-    case 'planProfile': {
-      const q = (v: [number, number]): [number, number] => [v[0] + d[0], v[1] + d[1]];
-      return { ...g, segments: g.segments.map((s) => (s.kind === 'line' ? { ...s, a: q(s.a), b: q(s.b) } : { ...s, center: q(s.center) })), zBottom: g.zBottom + d[2], zTop: g.zTop + d[2] };
-    }
-    case 'blockInstance':
-    case 'frameBox':
-      return { ...g, frame: { ...g.frame, origin: p(g.frame.origin) } };
-    default:
-      return g;
-  }
-}
-
 /** Objects as they stand at the end of the sequence (or at any pose). */
 export function posedObjects(objects: VenueObject[], tr: TransformationModel, pose: Pose): VenueObject[] {
   return objects.map((o) => {
@@ -174,7 +149,9 @@ const TOUCH = 1e-3;
 /** Machinery keeps at least this plan distance from the screen surface (m). */
 export const SCREEN_GAP = 0.2;
 
-function clearOfScreen(c: VenueConfiguration, e: Envelope, pts: [number, number][], d: Vec3): boolean {
+function clearOfScreen(world: VenueConfiguration, e: Envelope, pts: [number, number][], d: Vec3): boolean {
+  // Checked against the screen as built (an opened screen is a larger sphere centred `back` behind the origin).
+  const { c, back } = screenFrame(world);
   const [z0, z1] = zBand(e);
   const R = c.sphere.radius;
   // The screen stops at the main floor: below it (a lift going into its pit) there is nothing to clear.
@@ -186,7 +163,7 @@ function clearOfScreen(c: VenueConfiguration, e: Envelope, pts: [number, number]
   const margin = (c.seating.screenClearance + 1) / (R + ringOf(c));
   return pts.every(([x, y]) => {
     const px = x + d[0];
-    const py = y + d[1];
+    const py = y + d[1] + back;
     return Math.hypot(px, py) <= limit + 1e-9 || (open && !inScreenAzimuth(c, Math.atan2(px, py), margin));
   });
 }

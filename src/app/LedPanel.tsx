@@ -1,6 +1,7 @@
 import { STRATEGY_LABEL, strategyFor, type LedSummary } from '../engine/led';
 import { getLedProduct, LED_PRODUCTS } from '../library/led';
 import { formatLength } from '../engine/units';
+import { screenFrame } from '../engine/media';
 import { DEVIATION_GRADIENT, DEVIATION_SCALE_MM, JOINT_CLASSES } from './ledColors';
 import { isLayerVisible, useStudio } from './store';
 import { NumberInput, ParamField, Segmented, Toggle, type FieldSpec } from './ui/ParamField';
@@ -43,7 +44,7 @@ export function LedLegend() {
 
 function Comparison({ rows, current, units }: { rows: LedSummary[]; current: string; units: 'm' | 'ft' }) {
   const setParam = useStudio((s) => s.setParam);
-  const R = useStudio((s) => s.config.sphere.radius);
+  const R = useStudio((s) => screenFrame(s.config).c.sphere.radius);
   return (
     <div className="led-compare">
       <table>
@@ -87,7 +88,7 @@ export function LedSection() {
   const summary = useStudio((s) => s.model.led);
   const comparison = useStudio((s) => s.ledComparison);
   const units = useStudio((s) => s.units);
-  const R = useStudio((s) => s.config.sphere.radius);
+  const R = useStudio((s) => screenFrame(s.config).c.sphere.radius);
   const ledColor = useStudio((s) => s.ledColor);
   const setLedColor = useStudio((s) => s.setLedColor);
   const setLedVisible = useStudio((s) => s.setLedVisible);

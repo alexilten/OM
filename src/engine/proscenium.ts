@@ -11,9 +11,9 @@
  * half's screen face and its back face (screen + unit depth). The push leg is solved exactly, the slide
  * leg sampled every 0.2 m. Geometric only, like every kinetic check.
  */
-import { surfacePoint, toDeg, toRad } from './coordinates';
+import { add, surfacePoint, toDeg, toRad } from './coordinates';
 import { getLedProduct } from '../library/led';
-import { mediaBounds, patchArea, ringOf, type MediaBounds } from './media';
+import { fromScreen, mediaBounds, patchArea, ringOf, screenFrame, type MediaBounds } from './media';
 import type { Geometry, Issue, Metric, VenueConfiguration, VenueObject, Vec3 } from './types';
 
 export const PROSCENIUM_ID = 'prosc';
@@ -32,7 +32,8 @@ export interface ProsceniumSector {
 }
 
 /** The moving sector in radians, or undefined when there is no proscenium. */
-export function prosceniumSector(c: VenueConfiguration): ProsceniumSector | undefined {
+export function prosceniumSector(world: VenueConfiguration): ProsceniumSector | undefined {
+  const c = screenFrame(world).c;
   const p = c.transformation.proscenium;
   if (!p?.enabled) return undefined;
   const b = mediaBounds(c.sphere.radius, c.media, ringOf(c));
@@ -92,7 +93,12 @@ const patch = (b: MediaBounds, az0: number, az1: number, el0: number, el1: numbe
 });
 
 /** The carriage screen and the fixed screen around the opening. Empty without a proscenium. */
-export function prosceniumObjects(c: VenueConfiguration): VenueObject[] {
+export function prosceniumObjects(world: VenueConfiguration): VenueObject[] {
+  const { c, back } = screenFrame(world);
+  return fromScreen(prosceniumObjectsLocal(c), back);
+}
+
+function prosceniumObjectsLocal(c: VenueConfiguration): VenueObject[] {
   const s = prosceniumSector(c);
   if (!s) return [];
   const b = mediaBounds(c.sphere.radius, c.media, ringOf(c));
@@ -138,15 +144,16 @@ export function prosceniumObjects(c: VenueConfiguration): VenueObject[] {
 }
 
 /** Plan box of the carriage at its closed position: x and y of the sector, z from its lower edge to its top. */
-export function carriageBox(c: VenueConfiguration, s: ProsceniumSector): { min: Vec3; max: Vec3 } {
+export function carriageBox(world: VenueConfiguration, s: ProsceniumSector): { min: Vec3; max: Vec3 } {
+  const { c, back } = screenFrame(world);
   const ring = ringOf(c);
   const R = c.sphere.radius;
   const pts: Vec3[] = [];
   for (let i = 0; i <= 8; i++)
     for (let j = 0; j <= 8; j++) pts.push(surfacePoint(R, s.az0 + ((s.az1 - s.az0) * i) / 8, s.el0 + ((s.el1 - s.el0) * j) / 8, ring));
   const floor = c.floor.mainFloorElevation;
-  const min: Vec3 = [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(floor, Math.min(...pts.map((p) => p[2])))];
-  const max: Vec3 = [Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[2]))];
+  const min: Vec3 = [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])) - back, Math.max(floor, Math.min(...pts.map((p) => p[2])))];
+  const max: Vec3 = [Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1])) - back, Math.max(...pts.map((p) => p[2]))];
   return { min, max };
 }
 
@@ -163,9 +170,9 @@ function pointsOf(g: Geometry): Vec3[] {
     case 'frameBox':
       return [g.frame.origin];
     case 'latitudeArc':
-      return Array.from({ length: 9 }, (_, i) => surfacePoint(g.radius, g.azimuth0 + ((g.azimuth1 - g.azimuth0) * i) / 8, g.elevation, g.ring));
+      return Array.from({ length: 9 }, (_, i) => add(surfacePoint(g.radius, g.azimuth0 + ((g.azimuth1 - g.azimuth0) * i) / 8, g.elevation, g.ring), g.offset ?? [0, 0, 0]));
     case 'meridianArc':
-      return Array.from({ length: 9 }, (_, i) => surfacePoint(g.radius, g.azimuth, g.elevation0 + ((g.elevation1 - g.elevation0) * i) / 8, g.ring));
+      return Array.from({ length: 9 }, (_, i) => add(surfacePoint(g.radius, g.azimuth, g.elevation0 + ((g.elevation1 - g.elevation0) * i) / 8, g.ring), g.offset ?? [0, 0, 0]));
     case 'box':
       return [g.min, g.max, [g.min[0], g.max[1], g.min[2]], [g.max[0], g.min[1], g.max[2]]];
     default:
@@ -184,7 +191,10 @@ export interface ProsceniumResult {
   inPath: Map<string, string[]>;
 }
 
-export function checkProscenium(c: VenueConfiguration, objects: VenueObject[], members: Set<string>): ProsceniumResult {
+export function checkProscenium(world: VenueConfiguration, worldObjects: VenueObject[], members: Set<string>): ProsceniumResult {
+  // Checked in the screen frame, where the carriage is a patch of an origin-centred sphere.
+  const { c, back: frameBack } = screenFrame(world);
+  const objects = fromScreen(worldObjects, -frameBack);
   const s = prosceniumSector(c);
   if (!s) return { issues: [], metrics: [], inPath: new Map() };
   const p = c.transformation.proscenium;
@@ -223,8 +233,8 @@ export function checkProscenium(c: VenueConfiguration, objects: VenueObject[], m
   const box = carriageBox(c, s);
   const width = box.max[0] - box.min[0];
   const height = box.max[2] - box.min[2];
-  const back = surfacePoint(R, 0, 0, ring)[1] + depth + p.travel * Math.min(1, 2 * p.open);
-  const envelope = ring + R + c.envelope.serviceZone;
+  const back = surfacePoint(R, 0, 0, ring)[1] - frameBack + depth + p.travel * Math.min(1, 2 * p.open);
+  const envelope = ringOf(world) + world.sphere.radius + c.envelope.serviceZone;
   const issues: Issue[] = [];
   const count = [...inPath.values()].reduce((n, ids) => n + ids.length, 0);
   if (count) {
