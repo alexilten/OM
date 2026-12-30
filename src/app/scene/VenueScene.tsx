@@ -10,6 +10,7 @@ import { poseAt, type Pose, type TransformationModel } from '../../engine/kineti
 import type { Geometry, VenueObject, Vec3 } from '../../engine/types';
 import { ledUnitColor } from '../ledColors';
 import { isLayerVisible, useStudio } from '../store';
+import { AudiencePeople } from './AudiencePeople';
 import { HapticGlow, HazeVolume, ScreenSpill, ShowBeams, ShowSurface } from './ShowScene';
 import { annularSectorGeometry, blockGeometry, planProfileGeometry, boxGeometry, calibrationTexture, curvePoints, frameMatrix, sphereGraticule, spherePatchGeometry } from './threeGeometry';
 
@@ -394,6 +395,7 @@ export function VenueScene() {
         </mesh>
       )}
       {eyes.length > 0 && isLayerVisible(vis, '07_ANALYSIS/Eye_Points') && <EyePoints objects={eyes} offsetOf={offsetOf} />}
+      <AudiencePeople offsetOf={offsetOf} fold={pose?.fold ?? 0} />
       <SectionOverlay />
       <SeatSightline />
     </group>

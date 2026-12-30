@@ -56,6 +56,10 @@ interface StudioState {
   playRate: number;
   /** Every alternative in the project; the active one mirrors `config`. */
   project: ProjectFile;
+  /** Share of seats with a person in them on the Audience_People layer (display only). */
+  audienceOccupancy: number;
+  /** Seed for which seats are occupied and by which figure; bump to reshuffle. */
+  audienceSeed: number;
 
   setParam: (path: string, value: unknown) => void;
   /** Applies several edits as one regeneration (e.g. mirrored azimuths). */
@@ -78,6 +82,8 @@ interface StudioState {
   setTransformT: (t: number) => void;
   play: (dir: PlayDirection) => void;
   setPlayRate: (rate: number) => void;
+  setAudienceOccupancy: (v: number) => void;
+  shuffleAudience: () => void;
   selectAlternative: (id: string) => void;
   duplicateActive: () => void;
   deleteAlternative: (id: string) => void;
@@ -163,6 +169,8 @@ export const useStudio = create<StudioState>((set, get) => {
     playing: 0,
     playRate: 10,
     project: startProject,
+    audienceOccupancy: 0.8,
+    audienceSeed: 1,
 
     setParam: (path, value) => apply(setPath(get().config, path, value)),
     setParams: (entries) => apply(entries.reduce((c, [p, v]) => setPath(c, p, v), get().config)),
@@ -172,6 +180,8 @@ export const useStudio = create<StudioState>((set, get) => {
     },
     resetParam: (path) => apply(setPath(get().config, path, getPath(OM_300_FLAGSHIP, path))),
     setUnits: (units) => set({ units }),
+    setAudienceOccupancy: (audienceOccupancy) => set({ audienceOccupancy: Math.max(0, Math.min(1, audienceOccupancy)) }),
+    shuffleAudience: () => set({ audienceSeed: get().audienceSeed + 1 }),
     setSection: (s) => set({ section: { ...get().section, ...s } }),
     toggleLayer: (path) => {
       const v = { ...get().layerVisible };

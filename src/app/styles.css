@@ -434,6 +434,10 @@ button.primary-wide:disabled { opacity: 0.5; }
 .cue-head { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; box-shadow: 0 0 6px rgba(255, 255, 255, 0.8); }
 .cue-bars { display: flex; justify-content: space-between; margin-top: 4px; font-size: 10.5px; font-family: var(--mono); color: #9ca3af; }
 .viewport.show-mode .metrics { bottom: 76px; }
+.layer-row.child { flex-wrap: wrap; }
+.people-controls { flex-basis: 100%; display: flex; align-items: center; gap: 6px; padding: 2px 0 2px 0; }
+.people-controls input[type='range'] { flex: 1; min-width: 0; }
+.ghost.small { padding: 2px 8px; font-size: 10.5px; border-radius: 7px; }
 .seating-readout > div.aisle-tidy { gap: 6px; }
 .aisle-tidy-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
 .aisle-tidy-buttons button { font-size: 11px; padding: 4px 8px; border-radius: 8px; border: 1px solid #d0d5dc; background: #fff; cursor: pointer; }
