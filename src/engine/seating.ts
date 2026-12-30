@@ -5,7 +5,7 @@
  */
 import { getSeatingProduct } from '../library/seating';
 import { add, cross, scale, toRad } from './coordinates';
-import { ringOf, sphereRadiusAt } from './media';
+import { ringOf, screenFrame, sphereRadiusAt, toScreenFrame } from './media';
 import { onStage, stageFootprint } from './stage';
 import type { BlockDefinition, Frame, Geometry, Issue, SeatRecord, SeatingProduct, VenueConfiguration, VenueObject, Vec3 } from './types';
 
@@ -126,7 +126,10 @@ export function seatPlanLimit(c: VenueConfiguration, x: number, y: number, z: nu
  * Plan angle between the screen's left and right edges seen from an eye point, measured through the
  * screen. 360° when the screen closes the circle; the screen span itself at the world origin.
  */
-export function planWrapDeg(c: VenueConfiguration, eye: Vec3): number {
+export function planWrapDeg(world: VenueConfiguration, worldEye: Vec3): number {
+  // Measured to the screen as built (an opened screen is a larger sphere centred behind the origin).
+  const { c, back } = screenFrame(world);
+  const eye = toScreenFrame(worldEye, back);
   const az0 = toRad(c.media.azimuthLeftDeg);
   const az1 = toRad(c.media.azimuthRightDeg);
   if (az1 - az0 >= 2 * Math.PI - 1e-9) return 360;

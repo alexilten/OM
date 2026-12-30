@@ -10,7 +10,7 @@ import { generateBuilding } from './building';
 import { LAYERS } from './layers';
 import { generateTransformation, translateGeometry } from './kinetics';
 import { generateLed } from './led';
-import { mediaMetrics, mediaObjects, referenceObjects, ringOf, sphereRadiusAt } from './media';
+import { mediaMetrics, mediaObjects, referenceObjects, ringOf, screenFrame, sphereRadiusAt } from './media';
 import { carriageOf, checkProscenium, heldOffset, prosceniumObjects, prosceniumSector } from './proscenium';
 import { blockCount, generateSeating } from './seating';
 import { generateStructure, structureLayout } from './structure';
@@ -31,7 +31,8 @@ export function generateVenue(config: VenueConfiguration): VenueModel {
   const issues: Issue[] = [...validation];
   const R = config.sphere.radius;
   const floor = config.floor.mainFloorElevation;
-  const bottomZ = R * Math.sin((config.media.elevationLowerDeg * Math.PI) / 180);
+  const screen = screenFrame(config).c;
+  const bottomZ = screen.sphere.radius * Math.sin((screen.media.elevationLowerDeg * Math.PI) / 180);
   if (bottomZ < floor)
     issues.push({ severity: 'info', code: 'media-below-floor', message: `The lower ${(floor - bottomZ).toFixed(2)} m of the media surface lies below the main floor and will be hidden.`, path: 'media.elevationLowerDeg' });
 

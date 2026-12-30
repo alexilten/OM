@@ -6,7 +6,7 @@
  */
 import { getAudioProduct, getCatalogItem, getSystem, SYSTEMS, type SystemUnit } from '../library/catalog';
 import { add, facingFrame, length, scale, sub, surfaceNormal, surfacePoint, toRad, toSurface } from './coordinates';
-import { mediaBounds, ringOf, sphereRadiusAt } from './media';
+import { fromScreen, mediaBounds, ringOf, screenFrame, sphereRadiusAt, toScreenFrame } from './media';
 import type { PickRequest, StructureLayout } from './structure';
 import type { BlockDefinition, Frame, Issue, Metric, SeatRecord, SystemId, Tier, VenueConfiguration, VenueObject, Vec3 } from './types';
 
@@ -79,7 +79,24 @@ export function crownRing(c: VenueConfiguration) {
 }
 
 /** `layout`: the support structure, when enabled; arrays then sit in its bays and every hung load becomes a pick request. */
-export function generateSystems(c: VenueConfiguration, objects: VenueObject[], seats: SeatRecord[], layout?: StructureLayout) {
+/**
+ * Systems hang on the screen, so they are built in its frame (see screenFrame): the venue objects and seat
+ * eyes are moved in, the systems' objects moved back out. Pick positions stay in the screen frame, like the
+ * structure layout they land on.
+ */
+export function generateSystems(world: VenueConfiguration, objects: VenueObject[], seats: SeatRecord[], layout?: StructureLayout) {
+  const { c, back } = screenFrame(world);
+  if (!back) return generateSystemsLocal(c, objects, seats, layout);
+  const r = generateSystemsLocal(
+    c,
+    fromScreen(objects, -back),
+    seats.map((s) => ({ ...s, eyePoint: toScreenFrame(s.eyePoint, back) })),
+    layout,
+  );
+  return { ...r, objects: fromScreen(r.objects, back) };
+}
+
+function generateSystemsLocal(c: VenueConfiguration, objects: VenueObject[], seats: SeatRecord[], layout?: StructureLayout) {
   const out: VenueObject[] = [];
   const blocks = new Map<string, BlockDefinition>();
   const issues: Issue[] = [];

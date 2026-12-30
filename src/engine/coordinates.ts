@@ -18,7 +18,7 @@
  * so no engine coordinate is ever rewritten for display, and the CAD export writes engine
  * coordinates unchanged (Rhino is Z-up too).
  */
-import type { Frame, Vec3 } from './types';
+import type { Frame, Geometry, Vec3 } from './types';
 
 export const WORLD_ORIGIN: Vec3 = [0, 0, 0];
 export const AXIS_X: Vec3 = [1, 0, 0];
@@ -75,5 +75,39 @@ export function facingFrame(origin: Vec3, target: Vec3): Frame {
   const up: Vec3 = Math.abs(dot(y, AXIS_Z)) > 0.99 ? normalize([origin[0] || 1e-9, origin[1], 0]) : AXIS_Z;
   const z = normalize(sub(up, scale(y, dot(up, y))));
   return { origin, xAxis: cross(y, z), yAxis: y, zAxis: z };
+}
+
+
+/** Rigid translation of any engine geometry (arcs and patches keep their parameters and carry an offset). */
+export function translateGeometry(g: Geometry, d: Vec3): Geometry {
+  const p = (v: Vec3): Vec3 => [v[0] + d[0], v[1] + d[1], v[2] + d[2]];
+  switch (g.kind) {
+    case 'point':
+      return { ...g, p: p(g.p) };
+    case 'line':
+      return { ...g, a: p(g.a), b: p(g.b) };
+    case 'polyline':
+      return { ...g, points: g.points.map(p) };
+    case 'circle':
+    case 'sphere':
+      return { ...g, center: p(g.center) };
+    case 'spherePatch':
+    case 'latitudeArc':
+    case 'meridianArc':
+      return { ...g, offset: p(g.offset ?? [0, 0, 0]) };
+    case 'box':
+      return { ...g, min: p(g.min), max: p(g.max) };
+    case 'annularSector':
+      return { ...g, center: [g.center[0] + d[0], g.center[1] + d[1]], zBottom: g.zBottom + d[2], zTop: g.zTop + d[2] };
+    case 'planProfile': {
+      const q = (v: [number, number]): [number, number] => [v[0] + d[0], v[1] + d[1]];
+      return { ...g, segments: g.segments.map((s) => (s.kind === 'line' ? { ...s, a: q(s.a), b: q(s.b) } : { ...s, center: q(s.center) })), zBottom: g.zBottom + d[2], zTop: g.zTop + d[2] };
+    }
+    case 'blockInstance':
+    case 'frameBox':
+      return { ...g, frame: { ...g.frame, origin: p(g.frame.origin) } };
+    default:
+      return g;
+  }
 }
 

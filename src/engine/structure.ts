@@ -11,7 +11,7 @@
 import { getLedProduct } from '../library/led';
 import { getStructureSystem, SHIPPING, type StructureSystem } from '../library/catalog';
 import { facingFrame, sub, surfaceNormal, surfacePoint, toRad } from './coordinates';
-import { mediaBounds, ringOf } from './media';
+import { fromScreen, mediaBounds, ringOf, screenFrame } from './media';
 import { prosceniumSector } from './proscenium';
 import type { BlockDefinition, Issue, Metric, VenueConfiguration, VenueObject, Vec3 } from './types';
 import type { LedSummary } from './led';
@@ -97,7 +97,9 @@ export interface StructureSummary {
 
 const MAX_TOP = toRad(85);
 
-export function structureLayout(c: VenueConfiguration): StructureLayout | undefined {
+/** The structure's layout on the screen as built: in the opened screen's own frame when the screen is opened. */
+export function structureLayout(world: VenueConfiguration): StructureLayout | undefined {
+  const c = screenFrame(world).c;
   const st = c.structure;
   const sys = getStructureSystem(st.system);
   if (!st.enabled || !sys) return undefined;
@@ -144,7 +146,14 @@ function shippingClass(length: number, chord: number, sagitta: number, depth: nu
 
 const arcProps = (radius: number, angle: number) => ({ length: radius * angle, chord: 2 * radius * Math.sin(angle / 2), sagitta: radius * (1 - Math.cos(angle / 2)) });
 
-export function generateStructure(c: VenueConfiguration, l: StructureLayout, picks: PickRequest[], led?: LedSummary) {
+/** `l` and the pick positions are in the screen frame (see screenFrame); the objects come back in the world. */
+export function generateStructure(world: VenueConfiguration, l: StructureLayout, picks: PickRequest[], led?: LedSummary) {
+  const { c, back } = screenFrame(world);
+  const r = generateStructureLocal(c, l, picks, led);
+  return back ? { ...r, objects: fromScreen(r.objects, back) } : r;
+}
+
+function generateStructureLocal(c: VenueConfiguration, l: StructureLayout, picks: PickRequest[], led?: LedSummary) {
   const st = c.structure;
   const sys = l.sys;
   const R = c.sphere.radius;

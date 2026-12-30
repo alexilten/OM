@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { surfaceNormal, surfacePoint } from '../../engine/coordinates';
+import { add, surfaceNormal, surfacePoint } from '../../engine/coordinates';
 import { sample } from '../../engine/stage';
 import type { BlockDefinition, Frame, Geometry, Vec3 } from '../../engine/types';
 
@@ -100,9 +100,9 @@ export function curvePoints(g: Geometry, steps = 128): Vec3[] {
         return [g.center[0] + g.radius * Math.cos(t), g.center[1] + g.radius * Math.sin(t), g.center[2]] as Vec3;
       });
     case 'latitudeArc':
-      return Array.from({ length: steps + 1 }, (_, i) => surfacePoint(g.radius, g.azimuth0 + ((g.azimuth1 - g.azimuth0) * i) / steps, g.elevation, g.ring));
+      return Array.from({ length: steps + 1 }, (_, i) => add(surfacePoint(g.radius, g.azimuth0 + ((g.azimuth1 - g.azimuth0) * i) / steps, g.elevation, g.ring), g.offset ?? [0, 0, 0]));
     case 'meridianArc':
-      return Array.from({ length: steps + 1 }, (_, i) => surfacePoint(g.radius, g.azimuth, g.elevation0 + ((g.elevation1 - g.elevation0) * i) / steps, g.ring));
+      return Array.from({ length: steps + 1 }, (_, i) => add(surfacePoint(g.radius, g.azimuth, g.elevation0 + ((g.elevation1 - g.elevation0) * i) / steps, g.ring), g.offset ?? [0, 0, 0]));
     default:
       return [];
   }

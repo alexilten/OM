@@ -15,6 +15,7 @@ export const OM_300_FLAGSHIP: VenueConfiguration = {
     azimuthRightDeg: 110,
     elevationLowerDeg: -7.5,
     elevationUpperDeg: 54,
+    opening: 0,
   },
   floor: { mainFloorElevation: -1.8, slabThickness: 0.3 },
   seating: {
@@ -103,6 +104,7 @@ export function normalizeConfig(raw: VenueConfiguration & { ledPreview?: { enabl
   c.analysis ??= cloneConfig(OM_300_FLAGSHIP).analysis;
   c.building ??= { ...cloneConfig(OM_300_FLAGSHIP).building, enabled: false };
   c.sphere.ringRadius ??= 0;
+  c.media.opening ??= 0;
   c.operatingState ??= 'seated';
   c.fitout ??= cloneConfig(OM_300_FLAGSHIP).fitout;
   if (!c.systems) {

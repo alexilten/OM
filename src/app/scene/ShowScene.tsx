@@ -60,7 +60,7 @@ export function ShowSurface({ o, pieces }: { o: VenueObject; pieces?: { o: Venue
   const g = o.geometry as Extract<Geometry, { kind: 'spherePatch' }>;
   // With a proscenium the screen is several patches; their UVs are remapped onto the whole media
   // frame so one material (and one driver) plays the show across all of them.
-  const parts = pieces ?? [{ o }];
+  const parts = pieces ?? [{ o, offset: g.offset }];
   const patches = parts.map((p) => p.o.geometry as Extract<Geometry, { kind: 'spherePatch' }>);
   const key = patches.map((q) => [q.radius, q.azimuth0, q.azimuth1, q.elevation0, q.elevation1, q.ring ?? 0].join(',')).join('|');
   const geos = useMemo(
