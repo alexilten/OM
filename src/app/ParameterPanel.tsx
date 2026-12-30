@@ -132,6 +132,35 @@ function SeatingPosition() {
   );
 }
 
+/** Clean-up and aisle optimization after editing the seating. */
+function AisleTidy() {
+  const mode = useStudio((s) => s.config.seating.aisleLine ?? 'follow');
+  const sides = useStudio((s) => s.config.seating.aisleLayout === 'sides');
+  const setParam = useStudio((s) => s.setParam);
+  const label = mode === 'follow' ? 'Tiers and aisles as generated' : mode === 'clean' ? 'Cleaned up: tiers and aisles hug the seats left' : 'Optimized: aisles in a few straight runs';
+  return (
+    <div className="wide aisle-tidy">
+      <span>{label}</span>
+      <div className="aisle-tidy-buttons">
+        <button className={mode === 'clean' ? 'active' : ''} title="Removes the riser base and aisle gap left by deleted seats: tiers, wagons and side stairs follow the seats that are left." onClick={() => setParam('seating.aisleLine', 'clean')}>
+          Clean up
+        </button>
+        {sides && (
+          <button className={mode === 'optimized' ? 'active' : ''} title="Cleans up, then trims row ends so each side aisle runs in as few straight flights as possible." onClick={() => setParam('seating.aisleLine', 'optimized')}>
+            Optimize aisles
+          </button>
+        )}
+        {mode !== 'follow' && (
+          <button className="ghost" title="Back to tiers and aisles as generated" onClick={() => setParam('seating.aisleLine', 'follow')}>
+            Reset
+          </button>
+        )}
+      </div>
+      {mode === 'optimized' && sides && <ParamField spec={F('seating.aisleJogCost', 'Aisle simplicity', 'value', 0, 20, 1, 'Seats the optimizer may give up to avoid one jog in a side aisle. Higher = straighter aisles, fewer seats.')} />}
+    </div>
+  );
+}
+
 /** Live trade-off readout for the seating shaping sliders. */
 function SeatingReadout() {
   const metrics = useStudio((s) => s.model.metrics);
@@ -163,6 +192,7 @@ function SeatingReadout() {
       <div className="wide" title="Seats per aisle block, left to right">
         <span>blocks {String(g('aud.blocks')?.value ?? '')} · median wrap {n('aud.wrapMedian').toFixed(0)}°</span>
       </div>
+      <AisleTidy />
       <div className="wide readout" title="Click a seat in the view, then Delete seat (or press Delete)">
         <span>{removed.length ? `${removed.length} seat${removed.length === 1 ? '' : 's'} removed by hand` : 'Click a seat to remove it'}</span>
         {removed.length > 0 && (

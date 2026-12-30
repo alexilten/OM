@@ -104,6 +104,8 @@ export function validateConfig(c: VenueConfiguration): Issue[] {
   if (s.pushBack !== undefined && (!finite(s.pushBack) || s.pushBack < 0)) err('seating.pushBack', 'push-back', 'Push back cannot be negative.');
   if (s.floorRows !== undefined && (!isInt(s.floorRows) || s.floorRows < 0 || s.floorRows > 10)) err('seating.floorRows', 'floor-rows', 'Floor rows must be a whole number from 0 to 10.');
   else if (s.floorRows && rowArc(s, -s.floorRows).radius < 1) err('seating.floorRows', 'floor-rows-radius', `${s.floorRows} floor rows run past the seating centre at this curvature; reduce them, raise the front row radius or flatten the rows.`);
+  if (s.aisleJogCost !== undefined && (!finite(s.aisleJogCost) || s.aisleJogCost < 0)) err('seating.aisleJogCost', 'aisle-jog-cost', 'Aisle simplicity cannot be negative.');
+  if (s.aisleLine !== undefined && !['follow', 'clean', 'optimized'].includes(s.aisleLine)) err('seating.aisleLine', 'aisle-line', 'Aisle line must be follow, clean or optimized.');
   if (s.removedSeats !== undefined && (!Array.isArray(s.removedSeats) || s.removedSeats.some((x) => typeof x !== 'string'))) err('seating.removedSeats', 'removed-seats', 'Removed seats must be a list of seat ids.');
   if (s.rearExtension !== undefined && (!finite(s.rearExtension) || s.rearExtension < 0)) err('seating.rearExtension', 'rear-extension', 'Rear extension cannot be negative.');
   if (s.centreBlockWeight !== undefined && (!finite(s.centreBlockWeight) || s.centreBlockWeight < 0.2 || s.centreBlockWeight > 5)) err('seating.centreBlockWeight', 'centre-block', 'Centre block width must be between 0.2× and 5× a side block.');

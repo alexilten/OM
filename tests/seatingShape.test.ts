@@ -145,4 +145,47 @@ describe('Seating shaping sliders', () => {
     const R = OM_300_FLAGSHIP.sphere.radius;
     expect(pushed.seats.some((s) => Math.hypot(s.position[0], s.position[1]) > R)).toBe(true);
   });
+
+  describe('clean up and aisle optimization', () => {
+    const alex = (mode: 'follow' | 'clean' | 'optimized', removed: string[] = []) =>
+      venue((c) => {
+        Object.assign(c.seating, { aisleLayout: 'sides', rowCount: 16, rowPitch: 1.44, frontRowRadius: 3.85, screenClearance: 1.95, rowCurvature: 0, rearExtension: 2.65, floorRows: 1, removedSeats: removed, aisleLine: mode });
+      });
+    const stripEdges = (m: ReturnType<typeof generateVenue>, side: string) =>
+      m.objects
+        .filter((o) => o.category === 'AisleStair' && o.metadata.side === side && o.metadata.step === 1)
+        .map((o) => {
+          const g = o.geometry as Extract<typeof o.geometry, { kind: 'annularSector' }>;
+          return { row: String(o.metadata.row), x: (side === 'right' ? g.angle0 : g.angle1) * g.innerRadius };
+        })
+        .sort((a, b) => a.row.localeCompare(b.row));
+    const jogs = (e: { x: number }[]) => e.slice(1).filter((p, k) => Math.abs(p.x - e[k].x) > 0.05).length;
+
+    it('clean up pulls the tier and the aisle in to the seats left after a deletion', () => {
+      const base = alex('follow');
+      const row = base.seats.filter((s) => s.row === 'H').sort((a, b) => a.position[0] - b.position[0]);
+      const removed = [row[row.length - 1].id, row[row.length - 2].id];
+      const follow = alex('follow', removed);
+      const clean = alex('clean', removed);
+      expect(clean.seats.length).toBe(follow.seats.length);
+      const edge = (m: ReturnType<typeof generateVenue>) => stripEdges(m, 'right').find((e) => e.row === 'H')!.x;
+      expect(edge(clean)).toBeLessThan(edge(follow) - 0.9);
+      // Every other seat keeps its id.
+      expect(new Set(clean.seats.map((s) => s.id))).toEqual(new Set(follow.seats.map((s) => s.id)));
+    });
+
+    it('optimize gives straighter side aisles with fewer jogs', () => {
+      const clean = alex('clean');
+      const opt = alex('optimized');
+      for (const side of ['left', 'right']) expect(jogs(stripEdges(opt, side))).toBeLessThan(jogs(stripEdges(clean, side)));
+      expect(opt.seats.length).toBeLessThan(clean.seats.length);
+      const ids = new Set(clean.seats.map((s) => s.id));
+      for (const s of opt.seats) expect(ids.has(s.id)).toBe(true);
+      // Higher simplicity never adds jogs.
+      const simpler = venue((c) => {
+        Object.assign(c.seating, { aisleLayout: 'sides', rowCount: 16, rowPitch: 1.44, frontRowRadius: 3.85, screenClearance: 1.95, rowCurvature: 0, rearExtension: 2.65, floorRows: 1, aisleLine: 'optimized', aisleJogCost: 12 });
+      });
+      expect(jogs(stripEdges(simpler, 'right'))).toBeLessThanOrEqual(jogs(stripEdges(opt, 'right')));
+    });
+  });
 });
