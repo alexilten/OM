@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { LAYERS, TOP_LEVEL_LAYERS } from '../engine/layers';
+import { occupiedSeats, PEOPLE_LAYER } from './scene/AudiencePeople';
 import { isLayerVisible, useStudio } from './store';
 import { ProjectPanel } from './VenuePanel';
 
@@ -7,7 +8,11 @@ export function LayerPanel({ onCompare }: { onCompare: () => void }) {
   const model = useStudio((s) => s.model);
   const vis = useStudio((s) => s.layerVisible);
   const toggle = useStudio((s) => s.toggleLayer);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({ '01_MEDIA': true, '02_AUDIENCE': true });
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({ '01_MEDIA': true, '02_AUDIENCE': true, '08_PRESENTATION': true });
+  const occupancy = useStudio((s) => s.audienceOccupancy);
+  const seed = useStudio((s) => s.audienceSeed);
+  const setOccupancy = useStudio((s) => s.setAudienceOccupancy);
+  const shuffle = useStudio((s) => s.shuffleAudience);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -16,8 +21,14 @@ export function LayerPanel({ onCompare }: { onCompare: () => void }) {
       const top = o.layer.split('/')[0];
       c[top] = (c[top] ?? 0) + 1;
     }
+    // People are a display layer drawn over the seats, so their count comes from the occupancy.
+    const people = occupiedSeats(model.objects.filter((o) => o.category === 'Seat'), occupancy, seed).length;
+    if (people) {
+      c[PEOPLE_LAYER] = people;
+      c['08_PRESENTATION'] = (c['08_PRESENTATION'] ?? 0) + people;
+    }
     return c;
-  }, [model]);
+  }, [model, occupancy, seed]);
 
   return (
     <aside className="panel layers">
@@ -48,6 +59,13 @@ export function LayerPanel({ onCompare }: { onCompare: () => void }) {
                     <button className={`eye ${isLayerVisible(vis, l.path) ? '' : 'off'}`} onClick={() => toggle(l.path)} title="Show / hide">
                       {isLayerVisible(vis, l.path) ? '●' : '○'}
                     </button>
+                    {l.path === PEOPLE_LAYER && isLayerVisible(vis, l.path) && (
+                      <div className="people-controls">
+                        <input type="range" min={0} max={1} step={0.05} value={occupancy} onChange={(e) => setOccupancy(Number(e.target.value))} aria-label="Audience occupancy" title="Share of seats occupied" />
+                        <span className="count">{Math.round(occupancy * 100)}%</span>
+                        <button className="ghost small" onClick={shuffle} title="Reseat the audience at random">Shuffle</button>
+                      </div>
+                    )}
                   </div>
                 ))}
             </div>
