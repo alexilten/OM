@@ -256,25 +256,43 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
 
   const layouts = Array.from({ length: N }, (_, i) => layoutRow(i));
   if (sides) evenAisleLine(layouts, s.aisleWidth, dropped);
+  // Seat numbers are fixed here, before any clean-up, so ids removed by hand keep naming the same seats.
+  const tidy = s.aisleLine ?? 'follow';
+  const plans = layouts.map((L) => {
+    const ids = L.kept.map((_, n) => `seat.${L.label}.${String(n + 1).padStart(2, '0')}`);
+    return { ids, gone: ids.map((id) => removed.has(id)), cut: ids.map(() => false), line: {} as Partial<Record<1 | -1, number>> };
+  });
+  if (tidy === 'optimized' && sides) optimizeAisleLine(layouts, plans, s.aisleJogCost ?? AISLE_JOG_COST);
 
   for (let i = 0; i < N; i++) {
     const { cy, r, rise, z, label, eyeZ, aisleAngles, bounds, blockIds, kept } = layouts[i];
+    const plan = plans[i];
+    // Clean / optimized: tiers, wagons and aisle stairs follow only the seats that are left.
+    const left = kept.filter((_, n) => !plan.cut[n] && (tidy === 'follow' || !plan.gone[n]));
     let number = 0;
     let minAlpha = Infinity;
     let maxAlpha = -Infinity;
     const blockSpan = bounds.map(() => ({ min: Infinity, max: -Infinity, seats: 0 }));
-    for (const { alpha, lb, pos, facing, right, maxPlan } of kept) {
+    for (const [n, { alpha, lb, pos, facing, right, maxPlan }] of kept.entries()) {
       const blk = blockIds[lb];
-      number++;
+      number = n + 1;
+      if (plan.cut[n]) {
+        dropped.aisle++;
+        continue;
+      }
+      if (tidy !== 'follow' && plan.gone[n]) {
+        dropped.removed++;
+        continue;
+      }
       minAlpha = Math.min(minAlpha, alpha);
       maxAlpha = Math.max(maxAlpha, alpha);
       blockSpan[lb].min = Math.min(blockSpan[lb].min, alpha);
       blockSpan[lb].max = Math.max(blockSpan[lb].max, alpha);
       blockSpan[lb].seats++;
       const eye = add(add(pos, scale(facing, product.eyeOffset.value)), [0, 0, product.eyeHeight.value]);
-      const id = `seat.${label}.${String(number).padStart(2, '0')}`;
+      const id = plan.ids[n];
       // Removed by hand: the position keeps its number (so other seat ids stay put) but no seat is made.
-      if (removed.has(id)) {
+      if (plan.gone[n]) {
         dropped.removed++;
         continue;
       }
@@ -327,7 +345,12 @@ export function generateSeating(c: VenueConfiguration): SeatingResult {
     }
 
     const margin = (w / 2 + 0.3) / r;
-    if (sides && kept.length) rowEnds[i] = { i, r, cy, z, label, min: Math.min(...kept.map((k) => k.alpha)) - margin, max: Math.max(...kept.map((k) => k.alpha)) + margin };
+    if (sides && left.length) {
+      // An optimized run gives every row in it the same end line, so the stair edge runs straight.
+      const lo = plan.line[-1] !== undefined ? -(plan.line[-1] as number) : Math.min(...left.map((k) => k.alpha));
+      const hi = plan.line[1] ?? Math.max(...left.map((k) => k.alpha));
+      rowEnds[i] = { i, r, cy, z, label, min: lo - margin, max: hi + margin };
+    }
     if (telescopic) {
       // Telescopic wagons: one per row block, an open deck (the rows in front slide underneath) plus a
       // back riser up to the next deck. Decks of neighbouring blocks meet on the aisle centre line.
@@ -490,5 +513,59 @@ function evenAisleLine(rows: { r: number; kept: { alpha: number }[] }[], aisleWi
       row.kept = row.kept.filter((k) => side * k.alpha <= side * end[i] + 1e-9);
       dropped.aisle += before - row.kept.length;
     });
+  }
+}
+
+/** Seats a jog in the side aisle is worth: the optimizer gives up this many seats to avoid one step. */
+export const AISLE_JOG_COST = 4;
+
+/**
+ * Optimized side aisles: on each side, splits the rows into runs that share one end line (the run's
+ * innermost row end), trading seats lost against the number of jogs between runs, so the aisle is a few
+ * long straight flights instead of stepping in and out every row. Seats removed by hand count as gone.
+ */
+function optimizeAisleLine(rows: { r: number; kept: { alpha: number }[] }[], plans: { gone: boolean[]; cut: boolean[]; line: Partial<Record<1 | -1, number>> }[], jogCost: number) {
+  for (const side of [1, -1]) {
+    // Rows with seats, front to back, with their end (signed angle) and every seat's signed angle.
+    const live = rows
+      .map((row, i) => ({ i, r: row.r, a: row.kept.map((k, n) => (plans[i].gone[n] ? NaN : side * k.alpha)).filter((x) => !Number.isNaN(x)) }))
+      .filter((x) => x.a.length);
+    const m = live.length;
+    if (m < 2) continue;
+    const end = live.map((x) => Math.max(...x.a));
+    // Run [p..q] shares end t = min end; it loses the seats beyond t in every row of the run.
+    const lost = (p: number, q: number) => {
+      let t = Infinity;
+      for (let k = p; k <= q; k++) t = Math.min(t, end[k]);
+      let n = 0;
+      for (let k = p; k <= q; k++) {
+        const tol = 0.3 / live[k].r;
+        for (const a of live[k].a) if (a > t + tol) n++;
+      }
+      return { n, t };
+    };
+    const best = new Array<number>(m + 1).fill(Infinity);
+    const from = new Array<number>(m + 1).fill(0);
+    best[0] = -jogCost;
+    for (let q = 1; q <= m; q++)
+      for (let p = 1; p <= q; p++) {
+        const v = best[p - 1] + jogCost + lost(p - 1, q - 1).n;
+        if (v < best[q]) {
+          best[q] = v;
+          from[q] = p - 1;
+        }
+      }
+    for (let q = m; q > 0; q = from[q]) {
+      const p = from[q];
+      const { t } = lost(p, q - 1);
+      for (let k = p; k < q; k++) {
+        const { i, r } = live[k];
+        const tol = 0.3 / r;
+        plans[i].line[side as 1 | -1] = t;
+        rows[i].kept.forEach((seat, n) => {
+          if (!plans[i].gone[n] && side * seat.alpha > t + tol) plans[i].cut[n] = true;
+        });
+      }
+    }
   }
 }
